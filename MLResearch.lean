@@ -62,3 +62,12 @@ import MLResearch.LosslessWeightEntropyAndAllocation
 import MLResearch.MoEPrefetchAndExactSuperaccumulators
 import MLResearch.DistributedSamplingAndVocabBounds
 import MLResearch.ContinuousBatchingAndPLEPacking
+
+-- Frontier architecture, serving & decoding wave (Tracks 16–21): DeepSeek MLA/MXFP4/NVFP4/V4 exact path, constrained bridges & reasoning stop,
+-- disaggregated PD & DeepEP, VLM token merging & M-RoPE, Stream-K/TMA/D4-E8 lattice/LUT-GEMM, Jacobi & multi-draft optimal transport
+import MLResearch.MLAGaugeMicroscalingAndExactPath
+import MLResearch.ConstrainedBridgesAndReasoningStop
+import MLResearch.DisaggregatedPDAndDeepEP
+import MLResearch.VLMTokenMergingAndMRoPE
+import MLResearch.StreamKPipelineAndLatticeLUT
+import MLResearch.JacobiDecodingAndMultiDraftOT

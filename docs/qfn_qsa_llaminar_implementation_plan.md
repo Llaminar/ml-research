@@ -20,6 +20,8 @@ Batch 9 (Track 10) extends the plan to four-branch activation traffic on the sam
 
 Batch 10 (Tracks 11–15) extends the same pinned comparison to GDN rollback, speculative verification, weight coding, expert traffic, vocabulary sampling and multi-request serving. [Batch 10 roadmap and qualification gates](#batch-10--tracks-1115-implementation-wave)
 
+Batch 11 (Tracks 16–21) adds MLA and microscaling arithmetic, forced-token blocks, disaggregated serving, visual KV reuse, kernel scheduling and parallel decoding. [Batch 11 implementation wave](#batch-11--tracks-1621-implementation-wave)
+
 ### Operator contract
 
 - **Acquire the mask.** Each of the 12 QSA layers among 48 trunk layers has four 128-dimensional index Q heads and one shared 128-dimensional index K head. At prefix length $p$, zero-based live row $i$ sees $v=p+i+1$, $n_i=\lfloor v/4\rfloor$ complete pools and $v\bmod4$ tail tokens. Average each complete quartet of raw K in ascending order, apply weighted RMSNorm, then split-half RoPE on coordinates 0–63 at the first member's absolute position. Prepare each Q at its own position. Use the admitted casts, norm weights, epsilon and frequency producer. Score the prepared FP32 operands with four independent native dots, ReLU on each, ascending unweighted head sum and the final stored FP32 scale `0.08838834764831844055f`. The indexer is replicated across main-head TP participants. [GPU preparation and scorer](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/qwen4exp/QwenSparseGPU.cuh#L88-L258)
@@ -278,6 +280,50 @@ For centroid factoring, measure storage across the full bank and cold reads acro
 - **Page packing and overlap.** Map each hashed row ID to a 4 KiB page and one of 45 whole 90 B slots. Verify all sixteen gathered rows and the PLE output against compact layout, including page boundaries, multiple histories and warm/cold cache transitions. Charge **1.136%** storage overhead against **1,408 B/tok** cold savings. Fit static popularity on training traces and count held-out misses. Time Layer-0 issue to first use under contention. At 3 GB/s, 80 µs latency and a 200 µs window, 87 misses fit and the 88th stalls.
 
 Apply the matched A/B/A and ship/hold/reject gates below to each enabled backend, shape and arithmetic policy. Record correctness and resource evidence for repairs independently of speed claims. Keep throughput projections on hold until the complete-request measurements include rollback, transfers, cache misses and publication. [Qualification thresholds](#ship-hold-or-reject)
+
+## Batch 11 / Tracks 16–21 implementation wave
+
+Use `qfn-megakernels` at `b175b9e5` for backend comparisons. Run the two deterministic suites from the research repository root to reproduce the arithmetic witnesses, byte counts and schedule models. Use the matched A/B/A procedure below to measure complete-request performance for each candidate. [Tracks 16–18 report](qfn_mla_constrained_and_disaggregated.md) · [Tracks 19–21 report](qfn_vlm_microarch_and_parallel_decoding.md) · [Qualification thresholds](#ship-hold-or-reject)
+
+```sh
+python3 qfn_mla_constrained_and_disaggregated_experiments.py
+python3 qfn_vlm_microarch_and_parallel_decoding_experiments.py
+```
+
+### Track 16 — Select the MLA path and qualify exact arithmetic
+
+- **Shared-prefix dispatch.** Compare DeepSeek-V3’s absorbed and expanded MLA at `B=170, L=43,520/43,521` and `B=171`. Record whether the prefix starts compressed or already expanded. Measure causal chunks separately, charging KV expansion, rereads and any split-softmax merge. For an offline orthogonal gauge, fold the RMS gain into every K/V consumer. Price one shared latent error with the 128-head Gram form and compare logits and output error on held-out MXFP4 and NVFP4 rows. [Crossover and gauge proofs](../MLResearch/MLAGaugeMicroscalingAndExactPath.lean)
+- **Pinned arithmetic.** Replay the admitted `MXFP4Format.h` exponent and nibble combinations. Compare the `0x4B400000` conversion against `singleScaleBlock` in `DeviceNativeQuantisedContributionContract.h` and retain the scale operations and reduction order of `FixedKProjectionContract.h`. Check all `2²³` conversion inputs. For a K64 TF32/FP64-flush candidate, verify a common power-of-two quantum and in-range partials, including the `512` digit endpoint, the `513` failure and the two-flush cancellation. Compare final words and compiled instructions before timing.
+
+### Track 17 — Batch forced token IDs and schedule reasoning chains
+
+Start with the thinking-budget close in both `ChatCompletionHandler.cpp` loops. Compare one causal block of the encoded IDs with serial `forceDecodeToken` calls for committed tokens, stop events, KV, GDN, convolution history, RNG position and next logits. For a grammar-driven block, establish a positive-mass singleton at **every token boundary**. For canonical retokenization restore at the longest common token prefix. Apply shard masks at the same stage as dense sampling and reduce a 4 B/rank active count before normalization. Test a nonempty mask with zero mass. [Bridge and mask proofs](../MLResearch/ConstrainedBridgesAndReasoningStop.lean)
+
+Replay the same ordered 64 votes with strict and canonical locks, including ties with unseen rivals. Measure chains launched at `W=1,8,32`, mutable branch-state bytes and elapsed time. For a statistical stop, declare the null, alternative and error budget before sampling. Track its false declarations separately from full-panel vote agreement.
+
+### Track 18 — Size the PD pools and stream restorable state
+
+Measure prefill and decode GPU-seconds per completed request. Compare the clamped floor and ceiling of `Gp/(p+d)` against chunked colocation at matched TTFT and time per output token. For each immutable layer record compute duration `pᵢ` and serialized transfer time `xᵢ` including startup. Only the final send remains exposed iff $\sum_{j=m}^{N-1}x_j \le \sum_{j=m+1}^{N}p_j$ for every `m<N`. Replay the 12 GDN/GDN/GDN/QSA quartets, then repeat with RDMA contention and measured pack/restore times. [Capacity, suffix and quartet proofs](../MLResearch/DisaggregatedPDAndDeepEP.lean)
+
+Use `HybridGDNStateGeometry.h` to account for **3,268,608 B** per native single-bank GDN layer. Compare clean and seven-record Epoch-8 images, including scales, and check restored outputs against the declared codec policy. The **33.89 → 10.51 GB/s** critical-rate change uses the clean Epoch-8 + H64 profile at 8,192 tokens. Route on `PrefixCacheCoordinator.cpp`’s restorable common coverage and measured queue delay. For DeepEP, count distinct remote nodes, local fanout, combine bytes and peak eligible-rank load. Test the cooler-expert replica placement, the repeated-arrival warm-cache convoy and the two-request placement that improves both mean completion time and makespan.
+
+### Track 19 — Preserve visible multiplicity and per-occurrence rotary phase
+
+Compare dense visual attention to $+\ln m$ merging on each query’s visible tokens. Use the visible-value centroid for equal keys. For approximate groups record the key and value radii and check the output against the centroid bound. Include a causal group straddling the query and the FP32 case where a large common logit absorbs the count bias. [Centroid, rotary and makespan proofs](../MLResearch/VLMTokenMergingAndMRoPE.lean)
+
+Use the pinned `QwenSparseMath.h` key reader as the pre-RoPE arithmetic control. Share identical prepared K/V by layer and head, retain every occurrence’s position and mask, and recompute the varying rotary contributions before softmax. Test both fixed spatial IDs and the Qwen3-VL all-axis offset. Measure QK products, physical bytes including metadata, and native rounding. For Vision–LLM overlap, compare schedules with the same tiles in different duplicate orders. Key encoder reuse by effective input, including padding and context, and measure TTFT with stage contention.
+
+### Track 20 — Price wave tails, stage residency and lookup tables
+
+Replay whole-tile, padded Split-K and Stream-K schedules around `M=S` and `M=S+1`. Measure fixup time against the saved compute steps and check the reduction arithmetic. On the pinned `QFN_CUDA_SM86_ROOFLINE.md` RTX 3090 case use **82 SMs** and the kernel’s **48 KiB** carveout. Sweep async copy depth there and TMA depth on Hopper. Record registers, resident CTAs, stalls and shared MMA issue rate to locate the throughput optimum. [Stream-K, occupancy and LUT proofs](../MLResearch/StreamKPipelineAndLatticeLUT.lean)
+
+Compare finite $D_4$ and $E_8$ codebooks to a scalar control at equal rate on held-out weights, including overload and decoder cost. For LUT-GEMM time table build, lookup and accumulation separately around **42/43 rows** at `b=2, g=4`. Account for **256 B** per sign-paired Cartesian FP16 table or **16 B** per T-MAC bit-plane table, multiplied by live groups and resident copies.
+
+### Track 21 — Verify parallel proposals against the serial target
+
+Compare greedy Jacobi and Lookahead candidates with serial autoregression from the same committed history. Supply only each candidate’s causal ancestors. For stochastic Jacobi, bind independent Gumbels to position and token, reuse them across passes, and compare the entire realized serial path. Include the fresh-noise pass-2 witness. Measure passes to certification and time per width-`K` pass. [Prefix, transport and layout proofs](../MLResearch/JacobiDecodingAndMultiDraftOT.lean)
+
+Start multi-draft verification at `MTPRejectionSampler.h`’s processed-logit interface. For independent drafts, carry unnormalized residuals through rejection. Exercise correlated proposals using their actual conditional laws. Check target marginals at a fixed output horizon and compare two-draft membership against the subset-cut oracle, including the **19/20** witness. Price two physical paths against a chain at the same draft-row budget, charging shared-prefix state, verifier buckets and rollback. Compare emitted tokens per second using depth-wise survival and measured pass time.
 
 ## Accuracy and bit-parity matrix
 
