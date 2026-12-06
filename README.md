@@ -4,9 +4,9 @@ Formal proofs, systems analysis, and mathematical foundations for machine learni
 
 ## Research tracks
 
-### QFN MTP Prefix-Tree & GDN Epoch Optimizations
+### Track 1 — QFN MTP prefix-tree and GDN epoch optimizations
 
-Four MTP modules model multi-token prediction for **Qwen3.8-Flash-Next** (QFN, `qwen4exp`). The production baseline verifies a linear chain on ROCm/HIP, CUDA and CPU. The prefix-tree proposal asks which additional predictions earn their cost once verifier tile sizes, expert reuse and GDN checkpoint writes are included. Both research tracks use revision `b175b9e5d2b7643b18d6664db358e2bd9be90da0` of Llaminar’s `qfn-megakernels` branch. [Pinned Llaminar source](https://github.com/llaminar/llaminar/tree/b175b9e5d2b7643b18d6664db358e2bd9be90da0)
+Four Lean modules model multi-token prediction for **Qwen3.8-Flash-Next** (QFN, `qwen4exp`). The production baseline verifies a linear chain on ROCm/HIP, CUDA and CPU. The prefix-tree proposal asks which additional predictions earn their cost once verifier tile sizes, expert reuse and GDN checkpoint writes are included. The reference implementation is revision `b175b9e5d2b7643b18d6664db358e2bd9be90da0` of Llaminar’s `qfn-megakernels` branch. [Pinned Llaminar source](https://github.com/llaminar/llaminar/tree/b175b9e5d2b7643b18d6664db358e2bd9be90da0)
 
 - **Existing ROCm, CUDA, and CPU MTP architecture.** Production QFN (48 main layers: 36 GDN + 12 QSA, 4 HC streams, 10-of-512 routed MoE + shared expert, layer-1 PLE, and `blk.48` Dense0 shared sidecar) verifies a width-1 linear chain (`d ≤ 15`, `M = d + 1 ≤ 16`) with exact backend divergence across ROCm `HostScheduledCapturedTransactions` (`ExactRows`, wave64 dot4 `r ∈ {2,4,8}`, MI50 `M4`/`M6` FFN, GFX9 `slc`-only `aux=2`), CUDA `NativeConditionalGraph` (`BoundedBuckets {2,4,8,16}`, `kRowChunk = 4` grouped verifier headers), and CPU compact rows (`r ∈ {2,4}`, production `P = 8` fixed-epoch backward-query GDN, plus the standalone `gdn_leaf_elimination` tree harness). [QFN MTP branching strategy](docs/qfn_mtp_branching_strategy.md)
 - **Prefix-tree topology, golden-ratio crossover, collision ceilings, and compounding draft regret.** Modular expected accepted length $\mathbb{E}[L(T)] = \sum_{u \in T} m(u)$, exact top-$B$ ancestor-first optimality (`topB_isGreatest`) and lightest-leaf vs. heaviest-child swap certificate (`swap_iff_suboptimal`), the exact golden-ratio chain-vs-fork cutoff $p > (\sqrt{5}-1)/2$ (`golden_cut`) and $B$-step chain criterion $1 - p \le p^B$ (`iid_chain_cut`), Rényi-2 collision-mass ceilings (`collision_level_cap`, `collision_budget_cap`), $2\sum_{d=1}^H \mathrm{TV}(P_d, Q_d)$ draft-ranking regret with depth-compounding TV weights (`regret_depth_compounds`), and joint price+draft conservative rate margins (`weighted_event_discrepancy`). [MTPPrefixTree.lean](MLResearch/MTPPrefixTree.lean) · [Tree optimization proposal](docs/qfn_mtp_tree_optimizations.md)
@@ -16,7 +16,7 @@ Four MTP modules model multi-token prediction for **Qwen3.8-Flash-Next** (QFN, `
 
 The MTP experiment checks the tree and epoch identities and reproduces the rational throughput tables. [qfn_mtp_tree_experiments.py](qfn_mtp_tree_experiments.py)
 
-### QFN Sparse Attention (QSA) + DeepInfer Optimizations & Anthropic ETH Analysis
+### Track 2 — QFN sparse attention, DeepInfer, ETH and the Llaminar implementation plan
 
 The ETH analysis traces which attention lower bounds depend on the Exponential Time Hypothesis and which require an independent Orthogonal Vectors hypothesis. It then counts the work in QFN’s two sparse-attention stages. At 262,144 tokens, cold prefill scores 8,589,343,744 query–pool pairs per layer and indexer replica, then visits 535,164,928 selected query–token pairs per main head. [QSA, DeepInfer and ETH analysis](docs/qfn_qsa_deepinfer_and_eth_analysis.md)
 
@@ -32,6 +32,17 @@ The implementation plan maps those proofs to Llaminar kernels, learned-operand m
 
 The QSA experiment checks exact top-512 IDs on synthetic histories, models screening traffic, and tests shared KV loads and softmax omission. [qfn_qsa_optimization_experiments.py](qfn_qsa_optimization_experiments.py)
 
+### Track 3 — Moonshot extension for sparse attention
+
+Four Lean modules contribute **69 public theorems**. Two results tighten exact top-512 acquisition. Two certify the output error from substituting tile summaries, omitting values per head, or approximating exponential weights. The report maps every theorem to its claim and records the conjectures that failed. [Sparse-attention moonshot research](docs/qfn_qsa_moonshot_research.md) · [Master proof table](docs/qfn_qsa_moonshot_research.md#master-moonshot-to-lean-proof-traceability-table)
+
+- **Hadamard quantization** preserves the four-head ReLU score and bounds each midpoint residual by intersecting a coordinate box with an energy ball. [QSAMoonshotHadamardQuant.lean](MLResearch/QSAMoonshotHadamardQuant.lean)
+- **Minimax tile substitution** gives an optimal summary-only estimate for unknown softmax mass. Three candidate masses suffice for a QFN quartet. [QSAMoonshotMinimaxTile.lean](MLResearch/QSAMoonshotMinimaxTile.lean)
+- **Softmax bounds** give an exact per-head omission test, count shared GQA value loads and identify the sharp MAD, SD and diameter constants for multiplicative weight errors. [QSAMoonshotSoftmaxBounds.lean](MLResearch/QSAMoonshotSoftmaxBounds.lean)
+- **Spherical-cap shells** give the largest directional score allowed by a cluster's angle and radial limits, and an exact condition for a directory to save work. [QSAMoonshotSphericalCap.lean](MLResearch/QSAMoonshotSphericalCap.lean)
+
+On the synthetic crest-10 bank, rotated INT4 excluded 48,001 of 65,536 keys and rotated INT8 excluded 64,805. Both recovered every ordered top-512 ID. [Moonshot experiment](qfn_qsa_moonshot_experiments.py)
+
 ## Shared project files
 
 - [MLResearch.lean](MLResearch.lean) — umbrella module importing every module under `MLResearch/`.
@@ -41,11 +52,12 @@ The QSA experiment checks exact top-512 IDs on synthetic histories, models scree
 
 ## Run the experiments
 
-Both scripts run from the repository root with Python 3.10 or newer and use only the standard library.
+All three scripts run from the repository root with Python 3.10 or newer and use only the standard library.
 
 ```sh
 python3 qfn_mtp_tree_experiments.py
 python3 qfn_qsa_optimization_experiments.py
+python3 qfn_qsa_moonshot_experiments.py
 ```
 
 ## Verification standards

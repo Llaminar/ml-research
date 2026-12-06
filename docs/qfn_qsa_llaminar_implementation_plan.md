@@ -4,6 +4,8 @@
 
 Implement and qualify five changes in `llaminar/llaminar` on `qfn-megakernels`, starting at **`b175b9e5d2b7643b18d6664db358e2bd9be90da0`**. Start with an exhaustive native scorer and remove its intermediate score traffic. Introduce certified screening only after measuring real prepared operands. Qualify each change per backend, arithmetic policy, phase and admitted shape. The comparison for an incremental change is the fastest previously qualified exact program for that cell. Keep the pinned build as a second, cumulative control. [Baseline analysis](qfn_qsa_deepinfer_and_eth_analysis.md) · [Optimization proof map](qfn_qsa_optimizations.md)
 
+Four additional certificates extend the indexer and selected-attention work in Phases 2–5. [Sparse-attention moonshot research](qfn_qsa_moonshot_research.md)
+
 ### Operator contract
 
 - **Acquire the mask.** Each of the 12 QSA layers among 48 trunk layers has four 128-dimensional index Q heads and one shared 128-dimensional index K head. At prefix length $p$, zero-based live row $i$ sees $v=p+i+1$, $n_i=\lfloor v/4\rfloor$ complete pools and $v\bmod4$ tail tokens. Average each complete quartet of raw K in ascending order, apply weighted RMSNorm, then split-half RoPE on coordinates 0–63 at the first member's absolute position. Prepare each Q at its own position. Use the admitted casts, norm weights, epsilon and frequency producer. Score the prepared FP32 operands with four independent native dots, ReLU on each, ascending unweighted head sum and the final stored FP32 scale `0.08838834764831844055f`. The indexer is replicated across main-head TP participants. [GPU preparation and scorer](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/qwen4exp/QwenSparseGPU.cuh#L88-L258)
@@ -131,6 +133,8 @@ On CPU, shard the M1 key range inside `cpuQwenSparseIndexer` over the existing s
 
 ## Phase 2 — Progressive two-sided certified quantized indexer
 
+Test a shared signed Hadamard rotation and midpoint Box∩Ball water-filling against the raw proxy, charging rotation, sidecar reads and native refinement. [Hadamard screening](qfn_qsa_moonshot_research.md#win-1-certified-hadamard-quantization)
+
 **Priority 2.** Start with INT8 → FP32 for decode **and** prefill. The opportunity is reduced HBM traffic and exact integer proxy throughput at long context. Native selection remains a per-backend FP32 contract. Schedule nested INT4 → INT8 → FP32 only after it beats the single-tier design on real traces. [Certified quantized index proofs](../MLResearch/QSACertifiedQuantizedIndex.lean)
 
 ### 2A. Publish a sidecar and resolve INT8 uncertainty
@@ -174,6 +178,8 @@ Test fully shared, disjoint, returning and alternating block sets, mixed row mas
 
 ## Phase 4 — Replace the ROCm FA2 −40 cutoff with certified omission
 
+In the bounded-error mode, test minimax quartet substitution from Phase 3 summaries and division-free per-head omission before loading V, and charge any exponential approximation to the same row budget. [Quartet substitution](qfn_qsa_moonshot_research.md#win-2-minimax-quartet-and-tile-substitution) · [Per-head and exponential bounds](qfn_qsa_moonshot_research.md#win-3-per-head-omission-and-multiplicative-exp-error)
+
 **Priority 4.** Repair the accuracy contract before pricing tile skipping. The shared-prefix branch tests `tm >= m_old - 40.0f` and the sparse branch tests `tm >= rowM[hi] - 40.0f`. Failing the test in either branch can zero the packed probabilities and tile denominator. `fa2_cutoff_counterexample` uses equal-size $(\mathrm{logit},V)$ tiles $(0,0),(-41,1)$. Full real softmax returns $e^{-41}/(1+e^{-41})\approx1.56\times10^{-18}$ and the cutoff returns zero. First produce a full **no-cutoff native FA2** reference in the same direct/split schedule. Test it against the original policy to characterize the intended repair. [First cutoff, lines 2337–2375](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/rocm/attention/ROCmQwenSparseFP16Attention.cuh#L2337-L2375) · [Sparse cutoff, lines 2737–2765](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/rocm/attention/ROCmQwenSparseFP16Attention.cuh#L2737-L2765)
 
 | Admitted mode | Decision before omitting a tile |
@@ -188,6 +194,8 @@ For a nonempty tile, $z,D,\varepsilon_S>0$, `omission_threshold_sufficient` prov
 Test gaps just below, at and above 40, both tile orders, retained mass near zero, constant and extremal signed values, many individually small tiles exhausting one budget, ties at rounding midpoints, underflow, direct and four-part execution. Check each emitted bound against an independent high-precision real oracle **and** the named native no-cutoff reference. Count saved V reads only if the decision preceded V issue, and saved QK only if a bound existed before QK. An optional common-subexpression elimination audit for repeated `exp(t - m)` must establish identical operands at the point of use, control guards, exceptional behavior and identical output/partials. Measure the compiled exp calls separately. [FA2 rescale and PV, lines 2795–2847](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/rocm/attention/ROCmQwenSparseFP16Attention.cuh#L2795-L2847)
 
 ## Phase 5 — Trace-gated geometric and temporal pruning
+
+Test spherical-cap angular clustering on the same visible keys and seed cutoff, counting directory probes and exact key visits separately. [Angular cluster acquisition](qfn_qsa_moonshot_research.md#win-4-spherical-cap-shells-and-angular-clustering)
 
 **Priority 5, optional.** Compare with the admitted **Phase 1 + 2** program on identical learned traces. First replay proposed predicates offline. Calibrate their full cost with target timings for metadata creation/reads, seed scoring, bound evaluation, sparse masks, failed attempts and remaining leaves. Pursue each extension only when matched trace replay shows positive net wall-clock gain after those charges. Confirm that gain on held-out complete requests before enabling it. October's 128K online page-ball screen skipped one 16-block page in 12,584,352 examined blocks. [Learned-history controls](qfn_qsa_deepinfer_and_eth_analysis.md#what-the-learned-histories-establish) · [Geometric and temporal proofs](../MLResearch/QSAGeometricZonotopePruning.lean)
 

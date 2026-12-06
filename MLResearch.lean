@@ -13,3 +13,9 @@ import MLResearch.QSATiledDeepSelect
 import MLResearch.QSACertifiedQuantizedIndex
 import MLResearch.QSAGeometricZonotopePruning
 import MLResearch.QSABlockUnionAndSoftmax
+
+-- Sparse-attention moonshots: index geometry, tile substitution, and softmax error
+import MLResearch.QSAMoonshotHadamardQuant
+import MLResearch.QSAMoonshotMinimaxTile
+import MLResearch.QSAMoonshotSoftmaxBounds
+import MLResearch.QSAMoonshotSphericalCap
