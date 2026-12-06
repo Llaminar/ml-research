@@ -19,3 +19,9 @@ import MLResearch.QSAMoonshotHadamardQuant
 import MLResearch.QSAMoonshotMinimaxTile
 import MLResearch.QSAMoonshotSoftmaxBounds
 import MLResearch.QSAMoonshotSphericalCap
+
+-- Exact zero-loss attention shortcuts and dead-work elimination
+import MLResearch.QSAExactDeadWorkAndSchedule
+import MLResearch.QSAExactIEEEUnderflowAndAbsorption
+import MLResearch.QSAExactQuantizedRoundingSkip
+import MLResearch.QSAExactLazyRescaleAndPrefixShare

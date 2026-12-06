@@ -6,6 +6,8 @@ Implement and qualify five changes in `llaminar/llaminar` on `qfn-megakernels`, 
 
 Four additional certificates extend the indexer and selected-attention work in Phases 2–5. [Sparse-attention moonshot research](qfn_qsa_moonshot_research.md)
 
+Batch 4 maps exact shortcuts to Phases 1, 3 and 4. It covers pool-sharded scoring, shared KV loads, output rounding cells and real-exact rescaling, and gives the counterexample to a whole-tile gap cutoff in ROCm FA2. [Exact zero-loss attention shortcuts and dead-work elimination](qfn_qsa_exact_shortcuts.md)
+
 ### Operator contract
 
 - **Acquire the mask.** Each of the 12 QSA layers among 48 trunk layers has four 128-dimensional index Q heads and one shared 128-dimensional index K head. At prefix length $p$, zero-based live row $i$ sees $v=p+i+1$, $n_i=\lfloor v/4\rfloor$ complete pools and $v\bmod4$ tail tokens. Average each complete quartet of raw K in ascending order, apply weighted RMSNorm, then split-half RoPE on coordinates 0–63 at the first member's absolute position. Prepare each Q at its own position. Use the admitted casts, norm weights, epsilon and frequency producer. Score the prepared FP32 operands with four independent native dots, ReLU on each, ascending unweighted head sum and the final stored FP32 scale `0.08838834764831844055f`. The indexer is replicated across main-head TP participants. [GPU preparation and scorer](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/qwen4exp/QwenSparseGPU.cuh#L88-L258)

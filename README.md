@@ -43,21 +43,36 @@ Four Lean modules contribute **69 public theorems**. Two results tighten exact t
 
 On the synthetic crest-10 bank, rotated INT4 excluded 48,001 of 65,536 keys and rotated INT8 excluded 64,805. Both recovered every ordered top-512 ID. [Moonshot experiment](qfn_qsa_moonshot_experiments.py)
 
+### Track 4 — Exact zero-loss attention shortcuts and dead-work elimination
+
+Four Lean modules contribute **136 public theorems**. The report specifies which shortcuts preserve every observed bit and which preserve the real softmax. It maps each claim to the pinned Llaminar code and records the arithmetic witnesses and synthetic work counts. [Batch 4 research report](docs/qfn_qsa_exact_shortcuts.md) · [Theorem traceability matrix](docs/qfn_qsa_exact_shortcuts.md#6-lean-4-theorem-traceability-matrix)
+
+| Lean module | Theorems | Result |
+|---|---:|---|
+| [QSAExactDeadWorkAndSchedule.lean](MLResearch/QSAExactDeadWorkAndSchedule.lean) | 51 | Eliminates unused index queries, preserves pool-sharded top-K and per-head folds, and counts shared KV loads and causal work. |
+| [QSAExactIEEEUnderflowAndAbsorption.lean](MLResearch/QSAExactIEEEUnderflowAndAbsorption.lean) | 28 | Certifies running-anchor FP16 zeros and FP32 mass absorption. A tile-local winner witnesses the failure of the ROCm gap cutoff. |
+| [QSAExactQuantizedRoundingSkip.lean](MLResearch/QSAExactQuantizedRoundingSkip.lean) | 35 | Bounds joint omission after a sigmoid gate and certifies every BF16/FP16 word or the complete SingleQ8 scale-and-code payload. |
+| [QSAExactLazyRescaleAndPrefixShare.lean](MLResearch/QSAExactLazyRescaleAndPrefixShare.lean) | 22 | Proves real-exact lazy rescaling, Cascade and key-fibre collapse, and preserves ordered prefix and memoized score folds word for word. |
+
+The experiment compares full and skipped payloads, replays shared loads in the original order and checks the counterexamples. It found zero differing bits in 2,119,552 output-payload bit comparisons. [Exact-shortcuts experiment](qfn_qsa_exact_shortcuts_experiments.py)
+
 ## Shared project files
 
 - [MLResearch.lean](MLResearch.lean) — umbrella module importing every module under `MLResearch/`.
 - [MLResearch/Common.lean](MLResearch/Common.lean) — shared elementary algebraic and inequality helpers.
+- Research guides in `docs/` cover [MTP branching](docs/qfn_mtp_branching_strategy.md), [prefix trees](docs/qfn_mtp_tree_optimizations.md), [QSA complexity](docs/qfn_qsa_deepinfer_and_eth_analysis.md), [QSA optimizations](docs/qfn_qsa_optimizations.md), [moonshots](docs/qfn_qsa_moonshot_research.md), [exact zero-loss shortcuts](docs/qfn_qsa_exact_shortcuts.md) and the [Llaminar implementation plan](docs/qfn_qsa_llaminar_implementation_plan.md).
 - [scripts/Audit.lean](scripts/Audit.lean) — paranoid verification driver (`lake test` / `mlAudit`).
 - [.github/workflows/lean.yml](.github/workflows/lean.yml) — GitHub Actions CI pipeline.
 
 ## Run the experiments
 
-All three scripts run from the repository root with Python 3.10 or newer and use only the standard library.
+All four scripts run from the repository root with Python 3.10 or newer and use only the standard library.
 
 ```sh
 python3 qfn_mtp_tree_experiments.py
 python3 qfn_qsa_optimization_experiments.py
 python3 qfn_qsa_moonshot_experiments.py
+python3 qfn_qsa_exact_shortcuts_experiments.py
 ```
 
 ## Verification standards
