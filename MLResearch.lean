@@ -25,3 +25,12 @@ import MLResearch.QSAExactDeadWorkAndSchedule
 import MLResearch.QSAExactIEEEUnderflowAndAbsorption
 import MLResearch.QSAExactQuantizedRoundingSkip
 import MLResearch.QSAExactLazyRescaleAndPrefixShare
+
+-- Gated DeltaNet (GDN) advances: zero-history WY fusion, Tree-WY/block inverse stability, and contractive quantization
+import MLResearch.GDNFusedWYAndParallelScan
+import MLResearch.GDNTreeWYAndBlockInverse
+import MLResearch.GDNContractiveQuantAndDecay
+
+-- KV-cache moonshots: MTP cross-row union, prefill fusion, split RoPE/NoPE Hadamard compression, and GQA value skipping
+import MLResearch.KVMTPCrossRowUnionAndPrefill
+import MLResearch.KVSplitHadamardAndGQAValueSkip
