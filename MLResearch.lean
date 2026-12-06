@@ -39,3 +39,8 @@ import MLResearch.KVSplitHadamardAndGQAValueSkip
 import MLResearch.GQANearLinearBarriersAndLattice
 import MLResearch.GQACertifiedSecantMultipole
 import MLResearch.GQALandmarkNystromAndSharedProposal
+
+-- Training-free attention projection compute reduction: gauges, folds, gate/recurrence certificates, subspace compression & sharp-head margins
+import MLResearch.ProjectionAlgebraAndGauges
+import MLResearch.ProjectionGateAndRecurrenceCerts
+import MLResearch.ProjectionSubspaceBilinearAndMargin
