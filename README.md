@@ -22,6 +22,8 @@ The ETH analysis traces which attention lower bounds depend on the Exponential T
 
 Five QSA modules contain **84 public accuracy and effectiveness theorems**. The optimization guide maps each theorem to the claim it supports. [QSA optimizations and master traceability table](docs/qfn_qsa_optimizations.md#master-optimization-to-lean-proof-traceability-table)
 
+The implementation plan maps those proofs to Llaminar kernels, learned-operand measurements, bit-parity tests and per-backend release gates. [QSA + DeepInfer implementation and testing plan](docs/qfn_qsa_llaminar_implementation_plan.md)
+
 - **Complexity and scaling** covers the Orthogonal Vectors reduction, clique-table probe counts, exact softmax feature width, and cold and marginal work. [QSAComplexityAndScaling.lean](MLResearch/QSAComplexityAndScaling.lean)
 - **Tiled DeepSelect** proves that streaming and sharded merges recover the global top-K and counts key reads, merge traffic and compaction work. [QSATiledDeepSelect.lean](MLResearch/QSATiledDeepSelect.lean)
 - **Certified quantized screening** bounds native score error and identifies definite winners and losers before exact refinement of ambiguous keys. [QSACertifiedQuantizedIndex.lean](MLResearch/QSACertifiedQuantizedIndex.lean)
