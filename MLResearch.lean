@@ -34,3 +34,8 @@ import MLResearch.GDNContractiveQuantAndDecay
 -- KV-cache moonshots: MTP cross-row union, prefill fusion, split RoPE/NoPE Hadamard compression, and GQA value skipping
 import MLResearch.KVMTPCrossRowUnionAndPrefill
 import MLResearch.KVSplitHadamardAndGQAValueSkip
+
+-- Near-linear certified full GQA attention: post-ETH OV barrier, affine-lattice collapse, secant multipole, Nyström & shared proposals
+import MLResearch.GQANearLinearBarriersAndLattice
+import MLResearch.GQACertifiedSecantMultipole
+import MLResearch.GQALandmarkNystromAndSharedProposal

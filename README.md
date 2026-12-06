@@ -2,7 +2,7 @@
 
 Formally verified inference optimizations for **Qwen3.8-Flash-Next (QFN)** sparse attention (QSA), **Gated DeltaNet (GDN)**, **KV-cache compression**, and **multi-token prediction (MTP)** — engineered against pinned reference kernels in [`llaminar/llaminar`](https://github.com/llaminar/llaminar/tree/b175b9e5d2b7643b18d6664db358e2bd9be90da0) (`qfn-megakernels` @ `b175b9e5`), **Qwen QSA / Qwen3-Next**, **DeepSeek DSA / DeepInfer**, **FLA (`chunk_gated_delta_rule`)**, and **FlashAttention-2 / FlashAttention-4**.
 
-Every claimed optimization is backed by **both accuracy (soundness / bit-exactness / sharp error)** and **effectiveness (work, traffic, or rescale dominance)** proofs in Lean 4 — audited at kernel trust level 0 (`23` modules, `631` public theorems, `2,788` declarations, zero `sorry`, standard axioms only) and cross-checked with six deterministic stdlib Python verification suites.
+Every claimed optimization is backed by **both accuracy (soundness / bit-exactness / sharp error)** and **effectiveness (work, traffic, or rescale dominance)** proofs in Lean 4 — audited at kernel trust level 0 (`26` modules, `687` public theorems, `3,010` declarations, zero `sorry`, standard axioms only) and cross-checked with seven deterministic stdlib Python verification suites.
 
 ---
 
@@ -12,6 +12,8 @@ These wins advance beyond the **official algorithmic and kernel baselines** — 
 
 | Advance | Gain Type | Official Reference Kernel(s) Improved | Verified Improvement & Exact Contract | Proofs & Docs |
 |---|---|---|---|---|
+| **Certified `O(d)` Secant-Monopole Full GQA Tree & Exact `O(N log³ N)` Affine-Lattice Collapse** | **Both** *(Bit-Exact BF16 / certified full dense softmax + exact crossover law)* | Dense `O(N²)` causal full GQA attention (**FlashAttention-2/4**); uncertified **Fast Multipole / MuSe** heuristics; naive `O(d²)` moment trees; variance-only pruning. | Maps the post-ETH full-attention boundary (direct causal OV barrier `47/136` gap persists after ETH/SETH fall, while `ShorResearch` `IntervalProjection` yields exact **`O(N log³ N)`** full-rank affine-lattice prefill). Replaces `O(d²)` moments with `O(d)` secant-midpoint mass (`cosh ρ`) + centered-value (`sinh ρ`) bounds, proving the exact crossover `R ≤ arsinh(ε/D)/‖u‖`: at `N = 65,536, d = 256, 12:1` GQA on tight clusters (100% build charged), achieves **8.16× fewer FLOPs / 2.06× AVX2 wall speedup** at `10⁻³–10⁻⁴` and **2.43× fewer FLOPs / 1.16× wall speedup** for **bit-exact BF16** (`0/3,072` bit diffs), catching 432/432 hidden needles while falling back safely (`0.89×`) on wide isotropic clusters. | [GQANearLinearBarriersAndLattice.lean](MLResearch/GQANearLinearBarriersAndLattice.lean) · [GQACertifiedSecantMultipole.lean](MLResearch/GQACertifiedSecantMultipole.lean) · [Near-Linear GQA](docs/qfn_nearlinear_full_gqa.md) |
+| **Shared-GQA Landmark Nyström + Heavy Corrections, Sharp `D·tanh(γ/2)` RoPE Bound & Optimal 12-Head Shared Proposal** | **Both** *(Exact tail/log-error certificates + optimal GQA variance)* | Pure top-`k` sparse attention (**Qwen QSA / DeepSeek DSA** on diffuse rows); pure **Nyström / Performer / HyperAttention**; naive uniform tail sampling. | Proves signed-weight RKHS tail certificate beating both top-64 (`0.99952` err) and rank-1 Nyström (`-0.99999` err) on 262K spike+diffuse mixtures (`0.0` err with 1 correction); proves exact attained **`D·tanh(γ/2)`** softmax log-perturbation bound (`4×` tighter than `2γD` at small `γ`) + orthogonal RoPE template error; transfers `ShorResearch` quadratic covering to prove Cauchy–Schwarz optimality of the 12-head shared GQA proposal (`32.23 → 20.25` summed collision factors) and exact unbiased rejection-sampled softmax. | [GQALandmarkNystromAndSharedProposal.lean](MLResearch/GQALandmarkNystromAndSharedProposal.lean) · [Near-Linear GQA](docs/qfn_nearlinear_full_gqa.md) |
 | **Certified Hadamard + Box∩Ball INT4/INT8 Index Screening** | **Both** *(Bit-Exact top-512 + outlier immunity)* | **Qwen QSA** & **DeepSeek DSA** exhaustive FP32/FP8 index scans; uncertified Hadamard retrieval (**Adamas**, **SIA**). | Replaces dense index scoring with two-sided certified quantized screening (`INT4 → INT8 → FP32`) under Sylvester Hadamard rotation + Box∩Ball water-filling + explicit FP32 rounding (`γ_14`). On 65,536 `crest 10` outlier keys, raw INT4 excludes **0** keys while rotated INT4 excludes **48,001 (73.2%)** and rotated INT8 excludes **64,805 (98.9%)**, recovering **100% exact ordered top-512 IDs**. | [QSACertifiedQuantizedIndex.lean](MLResearch/QSACertifiedQuantizedIndex.lean) · [QSAMoonshotHadamardQuant.lean](MLResearch/QSAMoonshotHadamardQuant.lean) · [Moonshots](docs/qfn_qsa_moonshot_research.md) |
 | **Gated Output Rounding-Cell Tile Skipping (`SingleQ8`, `BF16`, `FP16`)** | **Speed** *(Bit-Exact output payload: 0 / 2,119,552 differing bits)* | **Qwen QSA**, **DeepSeek DSA**, and **FlashAttention-2 / 4** (which compute every selected/cold tile even when its post-gate perturbation cannot flip an output bit). | Uses exact `1/4`-Lipschitz / contractive sigmoid gating + joint multi-tile omission certificates to skip **65.62%** (`SingleQ8`, preserving *both* the FP32 scale word and all int8 codes), **77.08%** (`BF16`), and **64.58%** (`FP16`) of sharp-row tiles with **0 differing payload bits** (`65,536×` wider half-ULP for `BF16`, `8,192×` for `FP16` at shared centers). | [QSAExactQuantizedRoundingSkip.lean](MLResearch/QSAExactQuantizedRoundingSkip.lean) · [Exact Shortcuts](docs/qfn_qsa_exact_shortcuts.md) |
 | **GDN Zero-`S_hist` Fused WY, Tree-WY Proof & Coherent-Key Inverse Stability Dichotomy** | **Both** *(Bit-Exact fused WY + formal FP32 stability proof)* | **FLA** two-pass `chunk_delta_h` + `chunk_fwd_o` history streaming; **Neumann / nilpotent doubling** WY inverse proposals; unproved **TreeWY** tree verification. | Fusing carry and readout eliminates **864 GiB** (`972 → 108 GiB`, **9×**) of 262K chunk-history traffic (`0/960` differing output words) + `49.2%` dead upper-triangle `M_c U_c` FMAs & `6.10×` `K·K` Gram work; proves exact Tree-WY & commit-only reconstruction (`73,728 B` vs `1,048,576 B` snapshots); proves why hierarchical block inversion (`45,760` FMAs, `1.07e-7` FP32 error) stays in `[-1, 0]` on coherent keys while truncated Neumann (`705` / `1.39e7`) and **exact 64-term doubling (`1.12e9`)** explode via `C(62,31) ≈ 4.65×10¹⁷` binomial cancellation. | [GDNFusedWYAndParallelScan.lean](MLResearch/GDNFusedWYAndParallelScan.lean) · [GDNTreeWYAndBlockInverse.lean](MLResearch/GDNTreeWYAndBlockInverse.lean) · [GDN Advances](docs/qfn_gdn_advances.md) |
@@ -49,6 +51,8 @@ To prevent wasted kernel engineering, every failed conjecture and false bit-exac
 
 | Refuted Claim / Heuristic | Verdict | Exact Counterexample or Failure Mode |
 |---|---|---|
+| **Universal post-ETH subquadratic full attention & variance-only multipole gates** | **Formally disproved** | `causal_ov_gap_decides`: direct causal OV reduction preserves a `47/136` gap (`y ≤ 1/9` vs `y ≥ 8/17`, surviving `±0.1` error) independent of ETH/SETH; `variance_only_needle_refutation`: at `N = 262,144`, a needle carrying mass `1/2` has empirical logit variance `0.000594` yet centroid error `0.499996`. |
+| **Random-Maclaurin Chebyshev sketches (`S=128`), dense `O(d²)` multipole nodes & wide isotropic fallback** | **Disproved / narrowed** | `random_maclaurin_variance_explosion`: orthogonal degree-13 features blow up by `2⁵²` at `L = 2` (`0.6504` median error, `18/100` nonpositive denominators); dense `d×d` moments cost `6.87×` dense at `N = 4,096`; `O(d)` monopole falls back (`0.89×`) whenever cluster radius exceeds `arsinh(ε/D)/‖u‖`; naive FP64 multipoint for N6 hits 21 invalid normalizers at `N = 128, X_max = 2`. |
 | **FP32 Neumann & full 64-term nilpotent doubling WY inverses** | **Formally disproved** | `coherent_pow_explosion` & `coherent_pow_binary32_error`: on coherent keys, `Lᵐ` explodes binomially (`C(62,31) ≈ 4.65×10¹⁷`), causing catastrophic FP32 cancellation (**`1.12×10⁹`** error even for exact 64-term doubling; `705` / `1.39×10⁷` for 4/8-term Neumann vs `1.07×10⁻⁷` for block inverse). |
 | **Per-step FP32 `∏ λₜ < 2⁻¹²⁶` GDN decay reset** | **Formally disproved** | `subnormal32_fixed_point_trap`: `(3/4)³⁰⁴ < 2⁻¹²⁶`, yet `fl₃₂(0.75 × 2⁻¹⁴⁹) = 2⁻¹⁴⁹` forever (subnormal fixed-point trap); unconditional slow-decay (`λ = 0.999`) halo resets also break parity. |
 | **GDN decay-only bit allocation, `β`-skipping & fixed low-rank state** | **Disproved / killed** | Decay-only mixed precision worsened worst-head relative RMSE **14.03×** (pooled **5.04×**); `beta_skip_adversarial_error` gives 100% relative error; `low_rank_identity_loss` loses **86.60%** Frobenius norm on `0.5 I₁₂₈` at rank 32. |
@@ -60,7 +64,7 @@ To prevent wasted kernel engineering, every failed conjecture and false bit-exac
 
 ---
 
-## Research Tracks & Module Map (`23` Modules, `631` Public Theorems)
+## Research Tracks & Module Map (`26` Modules, `687` Public Theorems)
 
 ### Track 1 — QFN MTP Prefix-Tree & GDN Epoch Optimizations (`179` public theorems)
 - [MTPPrefixTree.lean](MLResearch/MTPPrefixTree.lean) (`53`) — Modular expected length, top-$B$ ancestor-first optimality, golden-ratio fork-vs-chain cutoff $p > (\sqrt{5}-1)/2$, Rényi-2 collision ceilings, and depth-compounding TV draft regret.
@@ -102,8 +106,14 @@ To prevent wasted kernel engineering, every failed conjecture and false bit-exac
 - [KVSplitHadamardAndGQAValueSkip.lean](MLResearch/KVSplitHadamardAndGQAValueSkip.lean) (`32`) — Matrix-free split `RoPE-64 / NoPE-192` `H₆₄` butterfly (`0 B` rotation table, `71.88%` KV reduction across trunk & Dense0 predictor), global K+V softmax perturbation bound vs. sharp-attention V-dominance variance law, and 12-head GQA certified V-skip intersection & spill break-even law.
 - Guide & experiment: [KV-cache moonshots report](docs/qfn_kv_cache_moonshots.md) · [qfn_kv_moonshot_experiments.py](qfn_kv_moonshot_experiments.py)
 
+### Track 7 — Near-Linear Certified Full GQA Attention (`56` public theorems)
+- [GQANearLinearBarriersAndLattice.lean](MLResearch/GQANearLinearBarriersAndLattice.lean) (`31`) — Post-ETH direct dense causal OV reduction (`47/136` gap under `12:1` GQA), `ShorResearch` purity mass-capture lower bound (`1.96875` top-64 diffuse error), and exact full-rank Vandermonde affine-lattice `O(N log³ N)` dyadic block-polynomial causal prefill.
+- [GQACertifiedSecantMultipole.lean](MLResearch/GQACertifiedSecantMultipole.lean) (`14`) — `O(d)` convex secant mass sandwich (`cosh ρ`), centered-value monopole bound (`sinh ρ`), exact adaptive frontier output & bit-exact BF16 rounding-cell certificates, exact geometric crossover `R ≤ arsinh(ε/D)/‖u‖`, `12:1` GQA shared-build amortization (`8.16×` / `2.43×` BF16 at 65,536 tokens), 2nd-order Taylor moment remainders, and formal variance-only needle refutation.
+- [GQALandmarkNystromAndSharedProposal.lean](MLResearch/GQALandmarkNystromAndSharedProposal.lean) (`11`) — Signed-weight Nyström + heavy-correction certificate & 262K 3-way separation witness, exact sharp attained `D·tanh(γ/2)` log-perturbation & orthogonal RoPE template bounds, `ShorResearch` Cauchy–Schwarz optimal 12-head shared GQA proposal & unbiased rejection-sampled softmax, and Random-Maclaurin `L^(4p)` variance explosion.
+- Guide & experiment: [Near-linear certified full GQA attention report](docs/qfn_nearlinear_full_gqa.md) · [qfn_nearlinear_gqa_experiments.py](qfn_nearlinear_gqa_experiments.py)
+
 ### Shared Infrastructure (`7` public theorems)
-- [MLResearch.lean](MLResearch.lean) — root umbrella module importing all 23 submodules.
+- [MLResearch.lean](MLResearch.lean) — root umbrella module importing all 26 submodules.
 - [MLResearch/Common.lean](MLResearch/Common.lean) (`7`) — shared algebraic and inequality helpers.
 - [scripts/Audit.lean](scripts/Audit.lean) — paranoid kernel, axiom, and source-hygiene verifier (`lake test` / `mlAudit`).
 - [.github/workflows/lean.yml](.github/workflows/lean.yml) — GitHub Actions CI running the full build, lint, and audit gate.
@@ -112,7 +122,7 @@ To prevent wasted kernel engineering, every failed conjecture and false bit-exac
 
 ## Reproducing the Experiments
 
-All six self-checking suites require only Python 3.10+ (standard library only, deterministic seeds, exit `0` when all assertions pass):
+All seven self-checking suites require only Python 3.10+ (standard library only, deterministic seeds, exit `0` when all assertions pass):
 
 ```sh
 python3 qfn_mtp_tree_experiments.py
@@ -121,6 +131,7 @@ python3 qfn_qsa_moonshot_experiments.py
 python3 qfn_qsa_exact_shortcuts_experiments.py
 python3 qfn_gdn_advances_experiments.py
 python3 qfn_kv_moonshot_experiments.py
+python3 qfn_nearlinear_gqa_experiments.py
 ```
 
 ---
