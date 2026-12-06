@@ -49,3 +49,8 @@ import MLResearch.ProjectionSubspaceBilinearAndMargin
 import MLResearch.SparseSwiGLUAndMoEGauge
 import MLResearch.MoERouterTilingAndSubspace
 import MLResearch.HyperConnectionAndTerminalPrefill
+
+-- Training-free activation & HyperConnection traffic reduction: rank-1 trunk deltas, H_4 coding, centroid bounds, H_64 collectives & parallel HC
+import MLResearch.HCDeltaTrunkAndBranchCoding
+import MLResearch.HCCentroidAndRMSNormBounds
+import MLResearch.TPCollectiveHadamardAndParallelHC
