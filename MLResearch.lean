@@ -44,3 +44,8 @@ import MLResearch.GQALandmarkNystromAndSharedProposal
 import MLResearch.ProjectionAlgebraAndGauges
 import MLResearch.ProjectionGateAndRecurrenceCerts
 import MLResearch.ProjectionSubspaceBilinearAndMargin
+
+-- Training-free MoE FFN, sparse SwiGLU, HyperConnections, and terminal prefill optimization
+import MLResearch.SparseSwiGLUAndMoEGauge
+import MLResearch.MoERouterTilingAndSubspace
+import MLResearch.HyperConnectionAndTerminalPrefill
