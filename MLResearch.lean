@@ -71,3 +71,12 @@ import MLResearch.DisaggregatedPDAndDeepEP
 import MLResearch.VLMTokenMergingAndMRoPE
 import MLResearch.StreamKPipelineAndLatticeLUT
 import MLResearch.JacobiDecodingAndMultiDraftOT
+
+-- Bit-exact & batch-invariant decode-latency wave (Tracks 22–26): dynamic canonical decode DAGs & associative integer-block MoE grouping,
+-- transactional heterogeneous multi-source speculation & exact rollback, reversible-residual GDN undo & native-tile register streaming,
+-- exact stripe-level collective overlap & multi-request canonical peer transport, speculative carry-coalescing & demand-driven certified screening
+import MLResearch.CanonicalDecodeDAGAndExactMoE
+import MLResearch.TransactionalHeterogeneousMTP
+import MLResearch.ReversibleGDNUndoAndTileStream
+import MLResearch.StripeCollectiveOverlapAndPeer
+import MLResearch.CarryCoalescingAndCertifiedHead
