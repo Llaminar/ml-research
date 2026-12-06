@@ -1,8 +1,8 @@
 # Machine Learning Research in Lean 4
 
-Formally verified inference optimizations for **Qwen3.8-Flash-Next (QFN)** sparse attention (QSA), **Gated DeltaNet (GDN)**, **MoE FFN & HyperConnections**, **activation and collective traffic**, **KV-cache compression**, and **multi-token prediction (MTP)**. The implementation audits target `qfn-megakernels` at `b175b9e5`. [Pinned Llaminar revision](https://github.com/llaminar/llaminar/tree/b175b9e5d2b7643b18d6664db358e2bd9be90da0)
+Formally verified inference optimizations for **Qwen3.8-Flash-Next (QFN)** and related architectures. The proofs cover sparse attention, Gated DeltaNet, MoE and HyperConnections, weight and KV-cache compression, multi-token prediction, distributed sampling, and serving. The implementation audits target `qfn-megakernels` at `b175b9e5`. [Pinned Llaminar revision](https://github.com/llaminar/llaminar/tree/b175b9e5d2b7643b18d6664db358e2bd9be90da0)
 
-**`35` Lean 4 modules · `927` public theorems · `3,741` declarations verified by MLAudit at `trustLevel = 0` · `10` deterministic stdlib-only Python suites.** The proofs cover accuracy, bit identity, error bounds, and work or traffic under the stated assumptions. The audit checks for zero `sorry` and standard axioms only.
+**`40` Lean 4 modules · `1,067` public theorems · `4,289` declarations verified by MLAudit at `trustLevel = 0` · `12` deterministic stdlib-only Python suites.** Batch 10 adds 140 public theorems across Tracks 11–15. The audit checks for zero `sorry` and standard axioms only.
 
 ---
 
@@ -12,6 +12,12 @@ Reference kernels include Qwen’s four-head ReLU sparse indexer, DeepSeek DSA /
 
 | Advance | Gain Type | Official Reference Kernel(s) Improved | Verified Improvement & Exact Contract | Proofs & Docs |
 |---|---|---|---|---|
+| **GDN rank-1 undo log and slow/fast-decay minimax bound** | Exact recovery over the reals and rollback storage | **FLA gated delta rule** with full-state checkpointing at QFN geometry | For positive decay, `S = λ⁻¹(S′ − kδᵀ)` recovers the predecessor from the logged correction even at `β‖k‖² = 1`. A **117.67 MB** snapshot versus **2.66–3.35 MB/tok** of logs gives last cheaper depths **35–44**, depending on key sharing and alignment. Balancing inverse error `Aλ⁻ʳ` with forward-tail error `Bλᵂ` gives `λ* = (A/B)^(1/(r+W))`. | [Undo proofs](MLResearch/GDNUndoLogAndSelfSpeculation.lean) |
+| **Certified self-speculation and partition-bounded early verification** | Exact target law and verifier traffic | **Leviathan et al. speculative sampling** with full target verification and a dense vocabulary ring AllGather | Tracks 5–10 shortcuts can supply the draft. With the restored target state and actual processed laws, acceptance is `α = 1 − TV(p,q)`. For softmax logit error ε, the acceptance floors are sharp `1 − tanh(ε/2)` in L∞ and universal `1 − tanh(ε/(2√2))` in L₂. At constant conditional α, speedup holds iff draft cost $c < K^{-1}\sum_{i=1}^K \alpha^i$ in target-step units. Bounds on the partition certify acceptance at `exp(zₓ) ≥ u qₓ Z_hi` or rejection at `exp(zₓ) < u qₓ Z_lo`. For known proposal probability and support, 12 B/rank/row reduces equal-scope ring bytes **20,693.33× at TP4 / 10,346.67× at TP8**. | [Coupling and cost proofs](MLResearch/GDNUndoLogAndSelfSpeculation.lean) · [Tracks 11–12 report](docs/qfn_gdn_undo_spec_and_weight_entropy.md) |
+| **Lossless weight coding, cross-expert centroids and weighted AM–GM bit allocation** | Stored bytes and equal-distortion allocation | **Qwen3-Reranker BF16**, **DeepSeek-V3 block-scaled FP8**, **GGML Q8_0** and independently stored expert matrices | Lossless BF16 saved **32.69%** on held-out Gaussian weights and **32.31–32.64%** on four trained reranker matrices. Block-scaled FP8 saved **15.96%** on the Gaussian replay, projecting **3.26–3.28 GB/tok** saved on DeepSeek-V3’s **20.44 GB/tok** routed reads across fixtures. Q8_0 saved **39.05%** at crest 5.5 and **73.56%** at 90% pruning. A shared centroid factors the linear product exactly. At equal modeled distortion, continuous allocation saves `N_tot × log₄(g)/8` bytes for equal-budget distortion ratio `g`, **137.29 MB** with quadrupled GDN sensitivity. | [Coding and allocation proofs](MLResearch/LosslessWeightEntropyAndAllocation.lean) · [Tracks 11–12 report](docs/qfn_gdn_undo_spec_and_weight_entropy.md) |
+| **Lookahead MoE prefetch, batch occupancy, Ozaki GEMM and commutative superaccumulators** | Expert reads and reproducible arithmetic | **QFN top-10 router** with demand-loaded experts, **Ozaki slice GEMM** and conventional FP32 route reduction | With row norm bound `M` and input drift `δ`, `Δₖ > 2Mδ` fixes the top-k set. Keeping scores at or above `early cutoff − 2Mδ` covers every winner. Expected occupancy `U(B)` gives **10.73×** cold-weight reuse at `B=512` on the Zipf fixture. Phase-shift hits were **0% static / 99.68% LRU**. Lossless slices with exact merges give batch/order invariance. INT8→INT32 allows **K ≤ 133,144** for symmetric digits or **131,071** for full signed digits. For finite inputs, signed accumulators cover **8.39M FP16 terms in 1×int64**, **2⁵⁸ BF16 in 5×int64**, or **2⁶⁴−1 windowed FP32 in 2×int64**. For zero or FP32 magnitudes in [2⁻²⁴, 2¹⁶], the two-limb subtotal cuts return bytes **2.5×** for ten routes on one shard. | [Routing and arithmetic proofs](MLResearch/MoEPrefetchAndExactSuperaccumulators.lean) |
+| **Zero-AllGather distributed sampling and cluster/SVD LM-head bounds** | Exact vocabulary law, collective bytes and conditional head reads | **QFN dense LM head**, TP vocabulary **ring AllGather** and serial full-vocabulary sampling | Against a TP4 ring AllGather, tree reduction to one owner cuts payload by **124,160×** for greedy and **2,483.2×** for top-50, before token broadcast. Shards apply prefix penalties locally, merge online softmax, filter min-p, and resolve exact nucleus top-p in **≤32 ordered FP32 score probes** with exact mass tests and a lowest-global-ID tie split. Shard selection by positive residual mass gives exact rejection resampling. Ball/SVD bounds certify whole-cluster skips and partition-based early exits. Opening at most **47 of 512** equal clusters keeps the specified Q8_0 layout below **10%** of dense head bytes. | [Sampling and head proofs](MLResearch/DistributedSamplingAndVocabBounds.lean) · [Tracks 13–15 report](docs/qfn_moe_prefetch_sampling_and_serving.md) |
+| **Roofline-optimal continuous batching, chunked prefill and 4 KiB PLE packing** | Weight reuse, request capacity and cold page reads | **QFN dense Q8_0 and routed GEMMs** in separate prefill/decode passes, **48-layer FP16 GQA** cache and **QFN compact 90 B PLE rows** | First compute-limited batches (dense / uniform MoE Q8_0 / uniform MoE bank-average) are **15 / 729 / 438** on MI50, **81 / 4,127 / 2,477** on RTX 3090 and **157 / 8,031 / 4,819** on H100. Decode adds zero dense-pass time while prefill and decode rows satisfy `C+D ≤ t`, the dense roofline knee. At 512 prefill and 32 decode rows, expected new experts/layer are **0.00985 / 3.752 / 6.165** (uniform / Zipf 1.0 / 1.2). Hybrid GDN+QSA first uses fewer bytes/request at **L=1,631 raw / 513 compressed**. Packing **45 rows/page** cuts cold traffic **66,944 → 65,536 B/tok**. Popularity sorting maximizes static hit mass. Layer-0 zero-stall budgets are **87 / 205 / 385 / 732** pages at 3 / 7 / 13.17 / 25 GB/s with a 200 µs window and 80 µs latency. | [Batching and packing proofs](MLResearch/ContinuousBatchingAndPLEPacking.lean) · [Tracks 13–15 report](docs/qfn_moe_prefetch_sampling_and_serving.md) |
 | **Rank-1 trunk delta and fused write-to-norm** | Exact replay and traffic | **QFN** materialized four-branch write followed by BranchRMSNorm. **DeepSeek mHC** supplies the residual-mixing boundary. | With a shared base, one FP32 `(o,j)` packet costs **40,960 → 10,256 B (3.99376×)**. Lazy replay saves bytes for `k=1..3` when it repeats each rounded write in order. Feeding the rounded write to the next norm saves one trunk read on 95 direct edges, **3,891,200 B/tok**. Exactly doubly stochastic mHC mixing preserves the common and zero-sum subspaces, but a four-cycle has `rank(P4-I)=3`. | [Trunk delta proofs](MLResearch/HCDeltaTrunkAndBranchCoding.lean) |
 | **Branch-Hadamard differential coding** | MSE at fixed rate and packed bytes | **QFN** FP32/BF16 trunk, uniform-rate branch coding and direct per-branch INT8. | `H_4/2` separates common and difference modes. Optimal continuous rates give **4.0546× / 13.3461×** AM–GM MSE gains at `ρ=0.90/0.98`. Packed `INT8/4/4/4` uses **6,720 B** with scales (6.10× FP32 / 3.05× BF16). At `ρ=0.98`, a separate `9/6/6/5` allocation meets the synthetic INT8 error target at 8,640 vs 10,560 B, an **18.18%** cut. | [Coding proofs](MLResearch/HCDeltaTrunkAndBranchCoding.lean) · [Track 10 report](docs/qfn_activation_hc_traffic.md) |
 | **Gain-folded branch-centroid `HC_down` and injection** | Real-exact first read and certified residual error | **QFN** dense four-branch down and injection projections after branch RMSNorm. | Fold each learned gain into its weights offline. At the Layer-0 attention read all normalized branches coincide before gains, giving an exact **4×** collapse of the two projections, **6,635,520 → 1,658,880 FLOPs** and **13,271,040 → 3,317,760 B** of FP32 weights. The sharp lifted RMSNorm Lipschitz factor is `1/√(rₓrᵧ)` for RMS denominators `rₓ,rᵧ`. | [Centroid and RMSNorm proofs](MLResearch/HCCentroidAndRMSNormBounds.lean) |
@@ -40,10 +46,14 @@ Reference kernels include Qwen’s four-head ReLU sparse indexer, DeepSeek DSA /
 
 ## 2. Direct Implementation Wins & Soundness Audits Over Llaminar (`qfn-megakernels` @ `b175b9e5`)
 
-In addition to hosting the algorithmic advances above, these wins directly eliminate verified dead work, memory bottlenecks, and live correctness bugs in pinned [`llaminar/llaminar`](https://github.com/llaminar/llaminar/tree/b175b9e5d2b7643b18d6664db358e2bd9be90da0) ROCm, CUDA, and CPU kernels:
+The audits below identify the production path, quantify its cost, and specify the change to qualify on ROCm, CUDA or CPU. [Pinned Llaminar source](https://github.com/llaminar/llaminar/tree/b175b9e5d2b7643b18d6664db358e2bd9be90da0)
 
 | Llaminar Improvement | Gain Type | Pinned Llaminar Kernel(s) Improved | Verified Improvement Over Checked-In Code | Proofs & Plan |
 |---|---|---|---|---|
+| **Reconcile decode weights and GDN retention** | Byte and state audit | `PreparedWeightRepresentationContract.h`, `GDNDenseCompactSnapshots.h`, `HybridGDNStateGeometry.h` | The nine-component ledger includes the input embedding and totals **6,190,890,560 B/tok**, with **3,556,802,560 B** of eligible Q8_0 matrices and **77,017,907,200 B** in the full routed bank. One GDN snapshot with convolution history costs **117,669,888 B**. Native cap-16 recurrence retention alone costs **369,930,240 B/request**, including checkpoints for forward replay. | [Tracks 11–12 audit](docs/qfn_gdn_undo_spec_and_weight_entropy.md) |
+| **Price hybrid expert placement and return** | Measured transfer and reduction contract | `MoERoutedExpertPlacementPlanner.cpp`, `MoEOverlayCanonicalHostReturn.h`, 8-MI50 expert collectives | The hybrid planner placed **32–34/512** experts per layer on GPU. CPU→GPU prefill returned **1,722,951,680 B** in **130.839 ms**. Across eight MI50s, decode submits **24 × 102,400 = 2,457,600 B/GPU/tok** of collective operands. The host-return contract preserves route slots for an ordered FP32 fold. An order-invariant superaccumulator needs its own numerical policy. | [Tracks 13–15 audit](docs/qfn_moe_prefetch_sampling_and_serving.md) |
+| **Captured MTP without full-logit AllGather and three sampler defects** | Avoidable ring traffic and correctness audit | `NativeVocabularyAllGatherStage.cpp`, `MTPStochasticVerificationOwner.cpp`, `DeviceSampler.cpp` and CUDA/ROCm sampling backends | A token-only producer could remove **47,677,440 B** of aggregate TP4 ring sends at **M=16**. Existing shard-local helpers expose three defects. On a flat row at top-p 0.9, `top_k ≤ 0 → 40` crosses at **37** candidates versus **223,488** in the full nucleus. Cumulative shard widths mislabel explicit offsets. Iterating past a short shard’s returned count leaks stale **(19, ID 5)**. | [Sampler witnesses](MLResearch/DistributedSamplingAndVocabBounds.lean) · [Batch 10 plan](docs/qfn_qsa_llaminar_implementation_plan.md#batch-10--tracks-1115-implementation-wave) |
+| **Admit independent decode requests and pack hashed PLE rows** | Serving and layout audit | `SerializedInferenceExecutor.h` single-worker FIFO and `Qwen4ExpGraph.cpp` PLE `batch_size == 1` guard | With 16 independent decoders the idealized roofline projects **2,184 tok/s on 4× MI50** and **1,095 tok/s on 2× RTX 3090**. The latter assumes a resident bank exceeding device capacity. The **320,001,536 × 160** hashed N-gram tensor admits **45 rows/page**, saving **1,408 B/tok** in the cold model while preserving each lookup. | [Serving and PLE audit](docs/qfn_moe_prefetch_sampling_and_serving.md) |
 | **Ordinary HC traffic and Layer-0 projection** | Operand bytes and real-exact work reduction | `Qwen4ExpHyperconnectionBuilder` ordinary branches and four-copy embedding expansion | The 96 paired reads/writes plus terminal read cost **38,111,232 B/tok/rank** (**152.44 MB/tok** aggregate at TP4). Fusing 95 direct write-to-norm edges saves **3,891,200 B/tok/rank** on this path. Layer-1 PLE interrupts the other edge. The replicated embedding admits an exact **4×** Layer-0 attention down/injection collapse over the reals. | [Operand ledger](MLResearch/HCCentroidAndRMSNormBounds.lean) · [Track 10 report](docs/qfn_activation_hc_traffic.md) |
 | **Shard the replicated HC mixer** | Trunk or weight residency | `Qwen4ExpSchema` replicated TP mixer with Q8_0 down/up and FP32 gains/injection | Sequence-Parallel HC reduces trunk residency **160 → 40 MiB/GPU** at TP4, `B=4096`. Branch-Parallel HC targets a different cost. Replicated HC weights occupy **695.13 MB/rank**, or **2.085 GB** of extra copies at TP4. Price both extra reductions against the saved reads. | [Weight ledger](MLResearch/HCCentroidAndRMSNormBounds.lean) · [Parallel HC proofs](MLResearch/TPCollectiveHadamardAndParallelHC.lean) |
 | **Ordinary PLE history commit and dead GDN scratch** | Local copies and allocation capacity | `Qwen4ExpAuxiliaryState` history promotion and ROCm retained-prefill GDN `ssm_out` selector | Of **1,474,592 B/commit**, a bank swap saves **737,296 B**. An M1 circular ring saves **1,392,664 B** against the same baseline, leaving 81,928 B of payload reads/writes. The direct GDN output path reserves up to **2,621,440 B** of unused split scratch. | [PLE and scratch ledgers](MLResearch/HCCentroidAndRMSNormBounds.lean) |
@@ -62,6 +72,16 @@ In addition to hosting the algorithmic advances above, these wins directly elimi
 ---
 
 ## Honestly Refuted / Narrowed
+
+Batch 10 gives counterexamples to shortcuts in rollback, coding, sampling and serving. [Tracks 11–12](docs/qfn_gdn_undo_spec_and_weight_entropy.md) · [Tracks 13–15](docs/qfn_moe_prefetch_sampling_and_serving.md)
+
+- **GDN inversion and decay.** At `β‖k‖² = 1`, distinct predecessors collide without a log. Even with the log and `λ=1`, FP32 predecessors **0 and 2⁻²⁶** both yield `(S′,δ)=(1,1)`. With `A=10⁻⁷, B=1, r=W=64`, both undo and tail-replay bounds exceed `10⁻⁴` in the decay gap **(0.866, 0.898)** (rounded).
+- **Early verifier acceptance.** For logits `(0, −20)` and `u=q₀=1`, the true partition exceeds one and rejects. Its FP32 sum rounds to one and accepts. Outward bounds or refinement must cover the comparison.
+- **Weight entropy.** Gaussian Q8_0 saved only **2.67–2.93%** at 256 weights/tile and expanded at 32 and 64 once metadata was counted. Two crest-4 blocks have different entropies. Centering expert weights can halve energy while raising coordinate entropy **1.0 → 1.5 bits**.
+- **Expert lookahead and residency.** At 5% drift the certified set grew to nearly **512 candidates** for ten routes. Cycling 33 experts through a 32-slot LRU yielded **0/10,000** hits.
+- **Route reduction and slice arithmetic.** The canonical FP32 fold of `(2²⁴, 1, −2²⁴, 0)` returns **0** while the exact sum is **1**. Under cancellation, six of nine Ozaki slice pairs changed **97/128** rounded dots. Ten magnitude bits fail FP32 exactness at **K=17**. Summing **2⁵⁹** arbitrary BF16 terms requires **321 signed bits**. TwoSum can overflow internally with a finite first sum, and two-float addition gives **2⁻⁵⁰ or 0** under different groupings.
+- **Distributed sampling and head pruning.** Min-p sampling needs the filtered shard masses after the global maximum. Identical maxima and totals can leave surviving masses **1 and 1.6**. For `[0, −17, −17]`, two FP32 sum trees produce one- and two-token nuclei. For an independent query at QFN geometry the isotropic ball bound retains at least **99.79%** of rows with probability ≥1−10⁻⁶. Both ball and projected bounds retained **151,669/151,669** trained Qwen3-Reranker rows on all 18 queries.
+- **PLE locality.** A token-major transpose cannot gather every hashed N-gram tuple on one page. Holding the current token and its predecessor fixed exposes 46 trigram rows for 45 slots. On 141 windows, greedy pointwise mutual information (PMI) packing took **242 page reads** against the optimum’s **181**.
 
 Track 10 supplies the following boundaries for activation and HC traffic. [Proofs and executable witnesses](docs/qfn_activation_hc_traffic.md)
 
@@ -89,7 +109,7 @@ Track 10 supplies the following boundaries for activation and HC traffic. [Proof
 
 ---
 
-## Research Tracks & Module Map (`35` Modules, `927` Public Theorems)
+## Research Tracks & Module Map (`40` Modules, `1,067` Public Theorems)
 
 ### Track 1 — QFN MTP Prefix-Tree & GDN Epoch Optimizations (`179` public theorems)
 - [MTPPrefixTree.lean](MLResearch/MTPPrefixTree.lean) (`53`) — Modular expected length, top-$B$ ancestor-first optimality, golden-ratio fork-vs-chain cutoff $p > (\sqrt{5}-1)/2$, Rényi-2 collision ceilings, and depth-compounding TV draft regret.
@@ -156,9 +176,29 @@ Track 10 supplies the following boundaries for activation and HC traffic. [Proof
 - [TPCollectiveHadamardAndParallelHC.lean](MLResearch/TPCollectiveHadamardAndParallelHC.lean) (`28`) — `collective_wire_laws`, `sequence_parallel_conservation` and `branch_parallel_equivalence` cover the three collective schedules. `bitmap_round_trip` and `dictionary_round_trip` prove lossless PP decoding.
 - [Track 10 technical report](docs/qfn_activation_hc_traffic.md) · [Deterministic replay](qfn_activation_hc_traffic_experiments.py) · [Batch 9 implementation wave](docs/qfn_qsa_llaminar_implementation_plan.md#batch-9--track-10-implementation-wave)
 
+### Track 11 — GDN rollback and certified self-speculation (`28` public theorems)
+
+The logged rank-1 inverse, decay minimax bound, maximal coupling and partition certificates connect recurrent-state recovery to exact target verification. [GDNUndoLogAndSelfSpeculation.lean](MLResearch/GDNUndoLogAndSelfSpeculation.lean)
+
+### Track 12 — Lossless weights and mixed-precision allocation (`28` public theorems)
+
+Prefix-code and tile bounds price lossless storage. Centroid identities and weighted AM–GM characterize equal-distortion savings across components. [LosslessWeightEntropyAndAllocation.lean](MLResearch/LosslessWeightEntropyAndAllocation.lean)
+
+### Track 13 — MoE prefetch and exact accumulation (`30` public theorems)
+
+Router drift and batch occupancy bound expert transfers. Lossless slice products and integer accumulator widths establish which reduction orders preserve the final rounded sum. [MoEPrefetchAndExactSuperaccumulators.lean](MLResearch/MoEPrefetchAndExactSuperaccumulators.lean)
+
+### Track 14 — Distributed sampling and vocabulary bounds (`28` public theorems)
+
+Shard merges preserve ordered winners, nucleus ties and the residual sampling law. Cluster and projected bounds certify head-row skips and fixed-CDF early exits. [DistributedSamplingAndVocabBounds.lean](MLResearch/DistributedSamplingAndVocabBounds.lean)
+
+### Track 15 — Continuous batching and PLE packing (`26` public theorems)
+
+Dense and expert roofline knees, marginal prefill/decode cost and context-dependent state sizes bound serving capacity. Page geometry and cache exchange arguments price PLE layout and prefetch deadlines. [ContinuousBatchingAndPLEPacking.lean](MLResearch/ContinuousBatchingAndPLEPacking.lean)
+
 ### Shared Infrastructure (`7` public theorems)
 
-- [MLResearch.lean](MLResearch.lean) — root umbrella module importing all 35 submodules.
+- [MLResearch.lean](MLResearch.lean) — root umbrella module importing all 40 submodules.
 - [MLResearch/Common.lean](MLResearch/Common.lean) (`7`) — shared algebraic and inequality helpers.
 - [scripts/Audit.lean](scripts/Audit.lean) — paranoid kernel, axiom, and source-hygiene verifier (`lake test` / `mlAudit`).
 - [.github/workflows/lean.yml](.github/workflows/lean.yml) — GitHub Actions CI running the full build, lint, and audit gate.
@@ -169,9 +209,9 @@ Track 10 supplies the following boundaries for activation and HC traffic. [Proof
 
 | Location | Contents |
 |---|---|
-| [MLResearch/](MLResearch/) | The 35 proof modules, including Track 10's trunk coding, centroid/RMSNorm and TP collective proofs. |
+| [MLResearch/](MLResearch/) | 40 proof modules covering 15 research tracks and shared infrastructure. |
 | [docs/](docs/) | Technical reports and the pinned Llaminar implementation plan. |
-| Repository root | One deterministic Python suite per track. [Track 10 activation and HC traffic replay](qfn_activation_hc_traffic_experiments.py) |
+| Repository root | 12 deterministic Python suites. The first ten cover one track each. Batch 10 adds two grouped replays. [Tracks 11–12 experiments](qfn_gdn_undo_spec_and_weight_entropy_experiments.py) · [Tracks 13–15 experiments](qfn_moe_prefetch_sampling_and_serving_experiments.py) |
 | [scripts/](scripts/) | Lean audit entry point used by `lake test`. |
 
 ## Documentation
@@ -188,12 +228,14 @@ Track 10 supplies the following boundaries for activation and HC traffic. [Proof
 | 8 · Projections | [Training-free attention projections](docs/qfn_attention_projections.md) |
 | 9 · MoE, FFN and HC | [Sparse SwiGLU and HyperConnections](docs/qfn_moe_ffn_hc_optimizations.md) |
 | 10 · Activation and HC traffic | [Technical report](docs/qfn_activation_hc_traffic.md) · [Batch 9 Llaminar implementation wave](docs/qfn_qsa_llaminar_implementation_plan.md#batch-9--track-10-implementation-wave) |
+| 11–12 · GDN, speculation and weights | [GDN undo, self-speculation and weight entropy](docs/qfn_gdn_undo_spec_and_weight_entropy.md) · [Batch 10 implementation wave](docs/qfn_qsa_llaminar_implementation_plan.md#batch-10--tracks-1115-implementation-wave) |
+| 13–15 · MoE, vocabulary and serving | [MoE prefetch, distributed sampling and serving](docs/qfn_moe_prefetch_sampling_and_serving.md) · [Batch 10 implementation wave](docs/qfn_qsa_llaminar_implementation_plan.md#batch-10--tracks-1115-implementation-wave) |
 
 ## Verification
 
 ### Reproducing the Experiments
 
-All `10` suites run with the Python 3.10+ standard library, use deterministic seeds and exit `0` when their assertions pass.
+All `12` suites run with the Python 3.10+ standard library, use deterministic seeds and exit `0` when their assertions pass.
 
 ```sh
 python3 qfn_mtp_tree_experiments.py
@@ -206,6 +248,8 @@ python3 qfn_nearlinear_gqa_experiments.py
 python3 qfn_projection_optimizations_experiments.py
 python3 qfn_moe_ffn_hc_experiments.py
 python3 qfn_activation_hc_traffic_experiments.py
+python3 qfn_gdn_undo_spec_and_weight_entropy_experiments.py
+python3 qfn_moe_prefetch_sampling_and_serving_experiments.py
 ```
 
 ### Paranoid Verification & Building the Proofs

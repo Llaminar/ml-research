@@ -54,3 +54,11 @@ import MLResearch.HyperConnectionAndTerminalPrefill
 import MLResearch.HCDeltaTrunkAndBranchCoding
 import MLResearch.HCCentroidAndRMSNormBounds
 import MLResearch.TPCollectiveHadamardAndParallelHC
+
+-- Training-free frontier inference wave (Tracks 11–15): GDN undo-log & self-speculation, lossless weight entropy & AM–GM allocation,
+-- MoE lookahead prefetch & bit-exact Ozaki/superaccumulators, zero-AllGather distributed sampling & vocab bounds, continuous batching & PLE packing
+import MLResearch.GDNUndoLogAndSelfSpeculation
+import MLResearch.LosslessWeightEntropyAndAllocation
+import MLResearch.MoEPrefetchAndExactSuperaccumulators
+import MLResearch.DistributedSamplingAndVocabBounds
+import MLResearch.ContinuousBatchingAndPLEPacking
