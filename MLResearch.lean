@@ -117,3 +117,14 @@ import MLResearch.GQADobrushinSinkAndQJL
 import MLResearch.GQAAnisotropicCoveringAndSketch
 import MLResearch.GQAHybridNearLinearAndLlaminar
 import MLResearch.GQAAdjacentFieldTransfers
+
+-- Next-generation near-linear GQA scaling wave (Tracks 44–49):
+-- outlier-peeled residual trees, K→V dipole multipoles & streaming binomial decode; split-band NoPE/RoPE & sub-exponential query-span kernels;
+-- Gibbs-centered bilinear Whitney FMM & fixed-anchor O(Nd) prefix moments; certified subquadratic branch-and-bound discovery & group-testing separation;
+-- Rényi/Shannon entropy phase diagram, causal Haar/Alpert multiwavelets & MTP sibling reuse; outward-quantized INT8 nodes, Eytzinger BFS & tiled GPU rooflines
+import MLResearch.GQAOutlierPeelDipoleAndStreamingTree
+import MLResearch.GQARoPEBandSplitAndSubExpKernel
+import MLResearch.GQACenteredBilinearWhitneyFMM
+import MLResearch.GQASubquadraticDiscoveryAndGroupTest
+import MLResearch.GQAEntropyPhaseWaveletAndReuse
+import MLResearch.GQAWarpCoherentCompactNodesAndRoofline

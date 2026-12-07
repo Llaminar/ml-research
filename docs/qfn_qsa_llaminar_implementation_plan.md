@@ -2,7 +2,7 @@
 
 ## Mission and target revision
 
-**`68` Lean 4 modules · `1,851` public theorems · `14,829` declarations verified by MLAudit at `trustLevel = 0` · `22` deterministic stdlib-only Python 3.10+ verification suites.**
+**`74` Lean 4 modules · `2,019` public theorems · `15,445` declarations verified by MLAudit at `trustLevel = 0` · `24` deterministic stdlib-only Python 3.10+ verification suites.**
 
 Implement and qualify five changes in `llaminar/llaminar` on `qfn-megakernels`, starting at **`b175b9e5d2b7643b18d6664db358e2bd9be90da0`**. Start with an exhaustive native scorer and remove its intermediate score traffic. Introduce certified screening only after measuring real prepared operands. Qualify each change per backend, arithmetic policy, phase and admitted shape. The comparison for an incremental change is the fastest previously qualified exact program for that cell. Keep the pinned build as a second, cumulative control. [Baseline analysis](qfn_qsa_deepinfer_and_eth_analysis.md) · [Optimization proof map](qfn_qsa_optimizations.md)
 
@@ -31,6 +31,8 @@ Batch 11 (Tracks 16–21) adds MLA and microscaling arithmetic, forced-token blo
 **Batch 14 (Tracks 33–37): Exhaustive Optimal Quantization Codebook Decoding Across All 23 Llaminar Formats, GEMV/GEMM & MI50 / 7900 XTX / RTX 3090** adds five modules of 28 public theorems each (140 total). Qualify each decoder against the prepared operand and FP32 reduction tree for its dispatch cell. [Batch 14 implementation wave](#batch-14--tracks-3337-implementation-wave)
 
 **Batch 15 (Tracks 38–43) — Certified near-linear full-prefix GQA** adds six modules of 28 public theorems each. Qualify shared KV reads, prefix moments and block summaries against dense causal attention, and measure the model-quality change from pinned QSA. [Batch 15 implementation wave](#batch-15--tracks-3843-implementation-wave)
+
+**Batch 16 (Tracks 44–49) — Streaming trees and certified full-prefix GQA** adds six modules of 28 public theorems each. Qualify peeled cores, rotary bands, Gibbs moments and sibling cover reuse against dense attention. Check quartet discovery against pinned QSA and price compact traversal on all three GPUs. [Batch 16 implementation wave](#batch-16--tracks-4449-implementation-wave)
 
 ### Operator contract
 
@@ -551,6 +553,63 @@ Freeze the device, arithmetic, KV codec, rotary convention, weights, prompt IDs 
 | Causal tiles and state | At $N=4096$ require 4,095 Whitney rectangles covering 8,386,560 strict pairs. Replay the $W_1=3/512$ bimodal fixture. Cross ring wrap and M4/M8/M16 accept-none, partial and full commit. Publish or roll back per-owner moments and tree nodes with KV. Compare the next row, gate and Q8 words to serial M1 of the same policy. |
 | Residency and work | On `gfx906`, `gfx1100` and `sm_86` test 45- and 56-feature states with actual scratch. Record compiled LDS/SMEM, spills, external bytes, union reads, all node visits and $\sum_{\rm fallback}v$ over head-rows. Claim near-linear prefill only if build, discovery, readout and length-weighted fallback work all scale as $O(N\,\mathrm{polylog}\,N)$ for the admitted family. |
 | Request latency | Run quiet matched A/B/A at 4K, 16K, 64K and 262K for cold M512 prefill, warm M1 and cold M1. Ship per cell after model and parity gates, ≥2% median full-request gain, paired 95% lower bound above 1.00, p95/p99 upper ratios ≤1.01 and the short-request guard. Hold modeled-only wins and reject certificate or word violations. |
+
+## Batch 16 / Tracks 44–49 implementation wave
+
+Use `qfn-megakernels` at `b175b9e5`. Run both suites from the research repository root. Compare quartet IDs with the native selector and full-prefix outputs with dense no-cutoff attention under the same arithmetic. Time each change against the last qualified path at matched tolerance and measure model quality against pinned QSA. [Tracks 44–46 report](qfn_gqa_peel_rope_and_whitney_fmm.md) · [Tracks 47–49 report](qfn_gqa_discovery_entropy_and_roofline.md) · [Qualification thresholds](#ship-hold-or-reject)
+
+```sh
+python3 qfn_gqa_peel_rope_and_whitney_fmm_experiments.py
+python3 qfn_gqa_discovery_entropy_and_roofline_experiments.py
+```
+
+### Track 44 — Peel outliers and price the streaming decode horizon
+
+At each owner’s KV append, rank block members by orthogonal key residual and peel the top $m$ eligible IDs. Score each peeled token exactly once per disjoint cover. Recompute the surviving core’s key and value means, radii and value deviations from the effective cache operands. An empty core contributes zero. For a fitted value dipole, contract the mixed first moment and bound the fit remainder and residual separately. Use the estimate with the smaller certified output bound, `min(monopole, dipole)`. Refine or replay when both exceed budget. [Peel, dipole and carry proofs](../MLResearch/GQAOutlierPeelDipoleAndStreamingTree.lean) · [CUDA rounded KV append](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/cuda/qwen4exp/CUDARetainedQSA.cu#L672-L701)
+
+Merge equal-sized roots by binary carry. From prefix $N$, $T$ appends cost $T+\operatorname{popcount}(N)-\operatorname{popcount}(N+T)$ merges. Charge member rescans and exact outlier reads. For cold build $B$, dense step $D$ and warm step $S<D$, the first winning horizon is $T^*=\lfloor B/(D-S)\rfloor+1$. On growing histories require measured cumulative step savings above $B$ before admitting cold decode.
+
+### Track 45 — Freeze certified RoPE bands and contract the query span
+
+Read the rotary base from model metadata. In the text fixture with `freq_base = 10^7`, 12 of 32 pairs pass the 0.10 midpoint displacement test over 4,096 positions. Demodulating both operands by the same block-center rotation preserves the dot. Freeze a key pair only after charging its chord displacement times the query and key pair norms to the logit budget. Multiply RoPE-64 and NoPE-192 weights at the same token before accumulation. [Band and query-span proofs](../MLResearch/GQARoPEBandSplitAndSubExpKernel.lean) · [Metadata fixture](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/tests/v2/unit/models/qwen4exp/Qwen4ExpMetadataFixture.h#L65-L67) · [Reference rotary pairs](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/python/reference/qwen4exp.py#L257-L266)
+
+At append, accumulate key monomials times $[1,V]$ in a fixed query basis. Test the degree-16 directional Chebyshev state (17 features, 17,476 B) and degree-8 rank-2 state (45 features, 46,260 B). Lift the polynomial by its uniform error bound for positivity. Include perpendicular query/key residuals, freezing and native rounding in the normalized-output certificate. Admit only where that budget and compiled scratch fit.
+
+### Track 46 — Center Whitney FMM tiles with Gibbs weights
+
+At the prefill builder, tile the full prefix with causal right-query/left-key rectangles and an exact diagonal. For anchor $a$ and $u=q/16$, weight keys by $e^{a^\top k}$ to compute key and value centroids $b,c$. Enclose the mixed logit $(u-a)^\top(k-b)$ in $[-g,g]$. For $L=e^{(u-a)^\top b}\sum_j e^{a^\top k_j}$, check tile mass lies in $[L,L\cosh g]$ and pool centered numerator errors over the positive mass floor. Refine failed rectangles and charge their exact pair area. On the two-key fixture the arithmetic center gives a false mass floor $5/2>2$, while the Gibbs center $b=3/5$ restores cancellation. [Whitney and prefix proofs](../MLResearch/GQACenteredBilinearWhitneyFMM.lean) · [ROCm per-owner prefill KV stores](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/rocm/qwen4exp/ROCmRetainedPrefillQSACommon.hip.inc#L2625-L2635)
+
+For the fixed-anchor $O(Nd)$ path, append $e^{a^\top k}[1,k,V]$ once per visible token and owner. Keep the anchor prefix-stable by fixing $a$ from position zero. Emit the prefix value centroid only for heads passing their own residual test on that prefix. Change later queries and require identical earlier decisions and outputs across prefill chunks and serial M1. Include every failed test and replay in the work claim.
+
+### Track 47 — Search quartet boxes and bound twelve sibling heads
+
+Build a base-16 box tree over completed 128-wide FP32 index quartets. At 262,144 tokens its 4,369 packed 1,024 B boxes add 13.333% of the pool bank or 0.833% of two-owner FP16 KV. Bound each of the four index dots in native reduction order before ReLU, head sum and scale. Score surviving leaves natively. Resolve equal scores by lower pool ID and append the chronological tail. With $I$ pools, $L$ exact pools scored and $A$ descriptors read, require $I-L>2A$ for a packed-byte saving. [Discovery and cost proofs](../MLResearch/GQASubquadraticDiscoveryAndGroupTest.lean) · [Native quartet scorer](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/qwen4exp/QwenSparseGPU.cuh#L229-L258) · [Tie and tail emission](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/qwen4exp/QwenSparseGPU.cuh#L295-L343)
+
+On each main KV owner, use a separate token-key tree for 12-sibling cone branch-and-bound. Bound each cone by its representative’s box support plus the query deviation times the maximum key norm. Prune only when every participating head’s upper logit is strictly below its observed peak minus the heavy threshold and $DU/(L+U)$ fits its budget for value diameter $D$, total omitted mass at most $U$ and retained mass at least $L>0$. Split divergent cones or scan dense. Signed pooled projections can cancel before ReLU and supply nominees only. [Pinned KV head groups](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/cpu/attention/CPUQwenSparseAttention.cpp#L388-L404)
+
+### Track 48 — Monitor tail mass and reuse a certified sibling cover
+
+For each head, the Rényi-$\frac{1}{2}$ phase monitor bounds top-$k$ tail mass by $S^2/(4k)$ with $S=\sum_j\sqrt{p_j}$. Certify top-$k$ membership and bound $S$ over the full prefix. Drop the tail only if the value diameter times its mass bound fits the output budget. At KV append, form order-2 Alpert multiwavelets on closed dyadic blocks. Their detail coefficients vanish on affine runs. Bound the contribution of dropped details with the query’s weight coefficients and charge their computation. Replay diffuse rows when the budget fails. [Entropy, wavelet and reuse proofs](../MLResearch/GQAEntropyPhaseWaveletAndReuse.lean)
+
+Parallel MTP siblings at the same position and rotary schedule have zero positional RoPE drift. Reuse the cover only on their common visible prefix. Rescore explicit tokens, including each sibling’s newly visible tokens and private ancestors, and recompute block-center logits. Enclose its new centered radius by the old certified radius plus a guard on content drift. Refine or replay if the pooled residual over the new mass floor exceeds tolerance. [Position-aware Q/K preparation](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/rocm/qwen4exp/ROCmRetainedPrefillQSACommon.hip.inc#L2545-L2565) · [MTP prefix and causal mask](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/python/reference/qwen4exp_mtp.py#L198-L219)
+
+### Track 49 — Pack shifted centers and qualify lockstep traversal
+
+Build rank-16 INT8 records with a full key center (`832 B`) or projected center (`592 B`). Round widths and radii outward. Enclose the decoded key-center logit shift on both mass endpoints, include the discarded-center norm for the projected layout and charge the decoded value-center error times the upper mass. Scan the incomplete 64-token leaf exactly. In Eytzinger lockstep BFS, load each node once per active sibling group, accumulate passing heads and send only the failing mask to both children. Compare each head’s cut with independent depth-first traversal. Price 12-, six- and four-head schedules using actual record reads, issued slots and queue time. [Compact record and schedule proofs](../MLResearch/GQAWarpCoherentCompactNodesAndRoofline.lean) · [CUDA sibling grouping](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/cuda/attention/CUDAQwenSparseFP16Attention.cuh#L427-L449) · [ROCm ranked groups](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/rocm/attention/ROCmQwenSparseFP16Attention.cuh#L2573-L2587)
+
+Replay the dense roofline with query tiles $B_q=16,16,32$ on MI50, 7900 XTX and RTX 3090 respectively. Charge KV through the last visible row of each tile and verify the actual launch geometry. With common time $A$, dense core $D$, near work $Q$ including failed probes and replay time $\bar fD$, a strict $s$-fold layer gain requires $\bar f<f_{\max}=(A+D)/(sD)-(A+Q)/D$. Weight replayed head-rows by visible length. At 262K the modeled 10× limits are 6.99%, 6.27% and 5.77% respectively. At 16K even zero replay misses 10×. Measure replay time and full-request latency on each card. [ROCm HD256 tile](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/rocm/attention/ROCmFlashAttentionKernels.hip#L3435-L3440) · [CUDA query tile construction](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/cuda/attention/CUDAFlashAttentionShardImpl.cu.inc#L496-L513)
+
+### Pinned parity matrix for Batch 16 near-linear GQA
+
+Freeze the device, arithmetic, KV codec, rotary source, prompt IDs and per-coordinate tolerance. Exercise both KV owners and every local TP head interval. In BF16 word mode require the entire native enclosure strictly inside the candidate word’s rounding cell or replay dense. Compare the gate and published Q8 scale/code words. [Retained fold and publication](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/cuda/qwen4exp/CUDARetainedQSA.cu#L885-L898)
+
+| Required case | Fixture and pass condition |
+|---|---|
+| Peel and carries | At 4K reproduce 3,583 needle replays before peeling and zero after. Peel 3 from $(0,0,3)$ and require core mass 2. Require replay on the $m+1$ needle witness and no dipole savings on the zero-slope control. Append 32 tokens at 4K and require 31 merges. |
+| Rotary and prefix moments | At 4K check the base-$10^4$ control has zero eligible pairs at 0.10 displacement. Compare mass and numerator for both Chebyshev states with dense evaluation. Accept all 4,095 clustered Whitney tiles and replay the 2,047 rejected tiles on the separated-sibling control. |
+| Discovery | Cross 2,051→2,052 with tied index scores and compare every ID and count. At 262K reproduce 65 box reads and 512 scored pools on the cluster, all 65,536 pools on the diffuse control. At 16K require one and four cones to find the same four main heavy IDs. |
+| Wavelets and sibling reuse | Use uniform mass on $2k$ tokens to attain the tail bound. At 4K require zero Alpert details on a ramp and check the weight/value pairing on noise. Cross ring wrap and M4/M8/M16 zero, partial and full commit. Match the next serial M1 row after cover and KV rollback. |
+| Compact traversal and latency | Require both INT8 layouts within $10^{-3}$ on all 1,024 fixture rows and all twelve BFS cuts equal to their independent cuts. Run quiet matched A/B/A at 4K, 16K, 64K and 262K for cold M512 prefill, warm M1 and cold M1. Ship per cell after parity and model gates, ≥2% median full-request gain, paired 95% lower bound above 1.00, p95/p99 upper ratios ≤1.01 and the short-request guard. Hold modeled-only gains and reject enclosure or word violations. |
 
 ## Accuracy and bit-parity matrix
 
