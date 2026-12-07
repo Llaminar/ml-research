@@ -1,28 +1,44 @@
-# Empirical Trained-QFN Activation & MI50 (`gfx906`) Hardware Audit (Tracks 4, 24, 28, 38, 40, 41 & 42)
+# Empirical Trained-QFN Activation & GPU Hardware Audit (Wins, Refutations, Root Causes & Activation Profile)
 
 ## Overview and Experimental Setup
 
-Several Batch 4, Batch 12, Batch 13, and Batch 15 tracks proved sound mathematical bounds on synthetic fixtures while explicitly flagging trained-model activation spectra, attention-sink distributions, logit spreads, and on-device GPU timings as unmeasured. This report records direct empirical measurements on **trained `Qwen3.8-Flash-Next` (`UD-IQ1_S` / `UD-Q4_K_XL`) activations and AMD Instinct MI50 (`gfx906`, 60 CUs, 32 GiB HBM2) hardware** against `Llaminar/llaminar` `qfn-megakernels` (`9acd0b517 -> 50a2802de` and `348614d65`).
+Several Batch 4, Batch 6, Batch 12–16 tracks proved sound mathematical bounds (`trustLevel = 0`) on synthetic fixtures while explicitly flagging trained-model activation spectra, attention-sink distributions, logit spreads, and on-device GPU timings as unmeasured. This report records **both empirical wins and empirical refutations** measured directly on **trained `Qwen3.8-Flash-Next` (`UD-IQ1_S`, `UD-IQ1_M`, `UD-IQ4_XS`, `UD-Q4_K_XL`) activations and real AMD Instinct MI50 (`gfx906`, 60 CUs, 32 GiB HBM2) and NVIDIA RTX 3090 (`sm_86`, 82 SMs, 24 GiB GDDR6X) hardware** against `Llaminar/llaminar` `qfn-megakernels` (`9acd0b517..a10e82b7e`), together with a **machine-readable real-QFN activation characterization dataset** ([`data/qfn_empirical_activation_profile.json`](../data/qfn_empirical_activation_profile.json), extractor [`scripts/extract_qfn_activation_profile.py`](../scripts/extract_qfn_activation_profile.py)) so future `ml-research` tracks can validate hypotheses against real trained QFN distributions before formalizing proofs.
 
-- **Real QFN activation capture**: Post-QK-RMSNorm, post-RoPE `(Q, K, V, Gate, selected)` tensors from `Qwen3.8-Flash-Next-UD-IQ1_S` across three representative QSA layers (**L3** early, **L23** middle, **L43** late; `24` query heads / `2` KV owners = `12:1` GQA, `d = d_v = 256` with `64` RoPE + `192` NoPE) evaluated on strictly disjoint natural **Prompt A** (calibration) and **Prompt B** (held-out evaluation) at horizons `N ∈ {595, 2048, 4096}`.
-- **MI50 hardware harness**: Exclusively MI50 `GPU[0]` (`gfx906`, NUMA node 0) with HIP-graph-captured `hipEventElapsedTime` timings across `N ∈ {595, 2048, 4096, 16384, 65536}` for both `TP1 (24Q/2KV 12:1)` and `TP4 (6Q/1KV 6:1)`, plus `4×MI50` (`gfx906` TP4) `rocprofv3` production decode traces (`UD-Q4_K_XL`).
-- **Scope note**: Every Lean 4 theorem in Tracks 4, 24, 28, 38, 40, 41, and 42 remains mathematically sound under its stated hypotheses. The refutations below establish that **trained `Qwen3.8-Flash-Next` activations violate the empirical geometric premises** (sharp logit spreads, `0.8–0.9` attention sinks, low-rank keys with orthogonal queries and small value oscillation) required for those shortcuts to yield non-vacuous work reductions on QFN.
+- **Real QFN activation capture**:
+  - **PR #1 (`N ∈ {595, 2048, 4096}`)**: Post-QK-RMSNorm, post-RoPE `(Q, K, V, Gate, selected)` tensors from `Qwen3.8-Flash-Next-UD-IQ1_S` across **L3** (early), **L23** (middle), **L43** (late; `24` Q / `2` KV = `12:1` GQA, `d = d_v = 256` with `64` RoPE + `192` NoPE) on strictly disjoint **Prompt A** (calibration) and **Prompt B** (held-out evaluation).
+  - **PR #2 (`N = 4,652`, `17,704` real + `64K` exact `freq_base = 10^7` RoPE)**: Full `pooled_keys`, `prepared_query`, `selected`, and main `(Q, K, V)` tensors dumped via `llaminar2` `StageDumper` from `Qwen3.8-Flash-Next-UD-Q4_K_XL` across `L3, L23, L43` on `17,704` disjoint real code + technical-prose tokens (cross-checked at **`512/512` exact selected-ID match** against `llaminar2`).
+- **Hardware harnesses**:
+  - AMD MI50 `GPU[0]` (`gfx906`, NUMA node 0) HIP-graph-captured `hipEventElapsedTime` microbenchmarks (`N ∈ {595, 2048, 4096, 16384, 65536}`, `TP1` / `TP2` / `TP4`) plus `4×MI50` (`gfx906` TP4) quiet Release E2E & `rocprofv3` traces (`UD-Q4_K_XL`, `UD-IQ4_XS`).
+  - NVIDIA `2×RTX 3090` (`sm_86` TP2) quiet Release E2E benchmarks (`UD-IQ1_S`, `UD-IQ1_M`).
+- **Scope note**: Every Lean 4 theorem audited below remains mathematically sound under its stated hypotheses. The refutations establish where **trained `Qwen3.8-Flash-Next` activations or GPU bottlenecks violate the empirical premises** required for a theorem to yield net speedups; the verified wins and positive structural signals establish what **actually delivers strict bit-exact (`0` differing bits) speedups on real hardware**.
 
 ---
 
-## 1. Executive Empirical Scorecard
+## 1. Executive Empirical Scorecard (Wins & Refutations)
 
-| Track / Claim Tested | Outcome on Trained QFN | Key Measured Evidence |
+| Track / Claim Tested | Outcome on Trained QFN / Hardware | Key Measured Evidence |
 |---|---|---|
-| **Track 4 & 38 · Exact IEEE-754 tile skips (`>17.33`, `>21.5`, `>40.0`, `>81.33`) & rounding-cell skips (`BF16`/`FP16`/`SingleQ8`)** | **Refuted (Vacuous on QFN)** | Real QFN post-QK-RMSNorm logit spread `W` is **`16.9–24.9` median (`19.7–30.9` max)**. Across `47,232` tested tiles/layer: **`0.00%`** skipped at `>17.33`, `>21.5`, `>40.0`, `>81.33`, `BF16`, and `FP16`. Oracle single-head `SingleQ8` skips `2.6–13.9%` (`~0.0%` intersection across 6–12 shared GQA heads). |
+| **Track 38 · Full 12-head shared KV (`GMAX=12`, `3×4`/`3×2` `fdot2`) + flattened sparse FA2** | **Verified & Shipped (`llaminar@50a2802de`)** | **`0 / 11,796,480` diff bits** on real QFN L3/L23/L43; **`3.56–3.79×`** TP1 (`-17.01 s` @64K) and **`2.52–2.55×`** TP4 (`-5.09 s` @64K) on MI50, `0B` spills on `gfx906;gfx1100`. |
+| **MI50 QSA Systems Baseline (`scorePoolsTiled32`, `FA2Sparse1Row`, `ProvenNoRanking`, `Tiles33G12`)** | **Verified & Shipped (`211212dda..fc25a11b3`)** | **`0` diff bits**: `64K` indexer **`9.24×`** (`209.31 -> 22.64 ms`, `scorePools` **`13.06×`**); `FA2Sparse1Row` **`1.38–1.50×`** TP4 (total 12L QSA @64K **`236.82 -> 42.59 ms` = `5.56×`**, **`6.5×`** vs pre-`50a2802de`); `ProvenNoRanking` **`-170 µs/step`** on `M=8`; `Tiles33G12` **`1.30–1.42×`** TP1 / **`1.22–1.38×`** TP2 verifier. |
+| **Track 31B · Full Layer-47 continuation lightcone + Layer-1 PLE dedup + UAF fix** | **Verified & Shipped (ROCm + CUDA)** | **`0` diff bits**: ROCm `4×MI50` (`9acd0b517`, `863a10b4f`) **`UD-IQ4_XS` `PF595` clears 85% gate** (`248.84 -> 241.00 ms` / `2,468.9 tok/s <= 242.2 ms`), `UD-Q4_K_XL` `236.69 -> 228.04 ms` (`2,609.2 tok/s`); CUDA `2×RTX 3090` (`a0d44fd40`) **`-5.67 ms`** (`UD-IQ1_S`, `183.39 ms` / `3,244.4 tok/s`) & **`-6.50 ms`** (`UD-IQ1_M`, `219.86 ms` / `2,706.3 tok/s`); `MoEIntermediateShardPipeline` UAF fixed (`655c3d902`). |
+| **GDN Zero-`S_hist` / In-LDS WY Fusion + Quad-DPP WYState** | **Verified & Shipped (`9acd0b517`, `863a10b4f`)** | **`0` diff bits** (`64/64` exact on `4×MI50`), zero spills on `gfx906;gfx1100`, key contributor to the `-8.65 ms` `UD-Q4_K_XL` / `-7.84 ms` `UD-IQ4_XS` `PF595` prefill gain. |
+| **Tracks 34, 35 & 36 · Bit-exact CUDA codebook decode (`Q6_K` IMAD+PRMT, `IQ4`/`MXFP4` sign-gated `prmt.b32`, `4 KiB` `IQ1` LUT + 2-op signs)** | **Verified & Shipped on CUDA (`llaminar@a10e82b7e`)** | **`0` diff bits** (`64/64` exact, `ord==f7==f15==dyn`, `0B` spills across 65 CUDA TUs on `2×RTX 3090`): `UD-IQ1_S PF595` **`-1.01 ms`** (`188.11 ms` / `3,163.0 tok/s`), `M1` `8.26 -> 8.23 ms` (`121.44 tok/s`), `f7` `21.76 -> 21.68 ms/tx` (`184.52 tok/s`); `UD-IQ1_M PF595` **`-0.43 ms`** (`225.93 ms`), `M1` `8.62 -> 8.58 ms` (`116.61 tok/s`). |
+| **Phase 2A · Per-pool symmetric INT8 exact indexer screening** | **Strong Positive Signal on Trained QFN** | On real `16K` QFN (`L3/L23/L43`): **`86.7%–92.0%` of pools resolved exactly** (**`DefOut = 79.5–82.8%`, `DefIn = 7.2–9.3%`, `Ambig = 8.0–13.3%`**), cutting effective indexer HBM bandwidth **`2.6×–2.9×`** with **`0` diff bits** (raw INT4 fails with `100%` ambiguous due to `crest 2.7–3.1`). |
+| **Track 4 & 38 · Exact IEEE-754 tile skips (`>17.33..81.33`) & rounding-cell skips (`BF16`/`FP16`/`SingleQ8`)** | **Refuted (Vacuous on QFN)** | Real QFN post-QK-RMSNorm logit spread `W` is **`16.9–24.9` median (`19.7–30.9` max)**. Across `47,232` tested tiles/layer: **`0.00%`** skipped at `>17.33`, `>21.5`, `>40.0`, `>81.33`, `BF16`, and `FP16`. Oracle single-head `SingleQ8` skips `2.6–13.9%` (`~0.0%` intersection across 6–12 shared GQA heads). |
 | **Track 38 · Tropical heavy/tail split + shifted `P_4(x)` tail proxy** | **Refuted on QFN** | At `τ = 12` (`P4_max = 0.0022–0.0045 > 10⁻³`, `P4_cert = 0.012–0.020`), `65.7–84.0%` of keys are heavy per head and the 12-head union is **`97.8–100.0%`** of all keys (`U₆ = 95.1–99.9%`). At `τ = 8`, `P4_max = 0.053–0.141` while `U₁₂ = 59.6–91.5%`. |
-| **Track 40 · Attention-sink Dobrushin damping & shared content query** | **Refuted on QFN** | Real QFN median `α(tok0) = 0.0099–0.0394` (`p90 = 0.069–0.244`), giving `(1 - α) ≈ 0.90–0.99` (~`1×` damping). Real sibling dispersion `g = R‖u_h - u_*‖` median **`16.2–22.8`** (exact `2.63–5.28`), `D = 5.6–8.2`: **`0.0%`** pass rate (`med err = 0.20–0.46`); even the single closest sibling pair gives `med(best_pair_err) = 0.123–0.178` (`0.0%` at `10⁻³`). |
-| **Track 40 · 1-bit shared sign screen** | **Refuted on QFN** | Even with an optimistic **eval-set oracle** rank-16 PCA: **`0.00%` keys dropped** across all layers (`L3, L23, L43`), horizons (`595, 2048, 4096`), 12-head & 6-head groups, and `ε ∈ {10⁻⁴, 10⁻³, 10⁻²}` (`‖e_j‖ ≈ 15–20`). |
-| **Track 41 & 42 · Guarded rank-`k` anisotropic envelope Fenwick tree** | **Refuted on QFN** | Real QFN keys are high-rank/flat (`k=16` captures `34–48%` in-dist, **`18.6–32.9%`** held-out), queries are `2.5×` more aligned with leading key PCs than isotropic (`14.1–17.5%` vs `1/1024`), and `S_V = 4.68–8.92` (`100–180×` synthetic pilot's `0.05`). Held-out `med(ρ) = 21.1–29.5` -> **`0.00%` block accept**, **`99.2–100.0%` dense replay**; in-distribution `0.000%` accept at `10⁻³` and `10⁻²`; even **oracle per-block `k=16` SVD** gives `min(L_split) = 16.27–21.01`. |
-| **Track 38/QSA · Adjacent-row `BQ=2` chronological pool union** | **Narrowed / Hold** | Real QSA-2048 lists share `78.0–80.4%` (`mean \|U\| = 2,281–2,313`, `1.465 ms` TP4), but `1-row/CTA` `GMAX=12` already reaches **`1.452 ms`** with **`0` differing bits** (avoiding `BQ=2`'s `~10⁻⁴` FP16 re-tiling shift). |
+| **Track 40 · Attention-sink Dobrushin damping, shared content query & 1-bit sign screen** | **Refuted on QFN** | Real QFN median `α(tok0) = 0.0045–0.0574` (`16K`) / `0.01–0.04` (`4K`), leaving `(1 - α) ≈ 0.90–0.99`. Real sibling dispersion `g = 16.2–22.8` (`0.0%` pass even for closest pair, `med err = 0.123–0.178`). 1-bit sign screen drops **`0.00%` keys** even with eval-set oracle rank-16 PCA. |
+| **Track 41 & 42 · Guarded rank-`k` anisotropic envelope Fenwick tree** | **Refuted on QFN** | Flat spherical keys (`K` PR rank `45–84`, `k=16` captures `18.6–32.9%` held-out), `2.5×` query alignment, `S_V = 4.68–9.92` (`100–180×` synthetic `0.05`). Held-out `med(ρ) = 21.1–29.5` → **`0.00%` block accept**, **`99.2–100.0%` dense replay**; oracle per-block `k=16` SVD still gives `min(L_split) = 16.27–21.01`. |
+| **Track 44 · Top-`m` residual peeling (`m=0..4`) + rank-16 `K→V` dipole** | **Refuted on QFN** | At `17.7K`, peeling `m = 0 → 4` trims `med(ρ)` by only **`2–4%`** (`24.6→24.1`, `30.1→28.9`, `28.9→27.9`); dipole residual `F = 1.2–2.6`; **`0.00%` monopole accept, `0.00%` dipole accept**. |
+| **Track 45 · `NoPE-192 × RoPE-64` band split & query-span `s ≤ 2` compression** | **Refuted on QFN** | `Q`/`K` are `64–85%` NoPE, but `M_q=16..64` tiles capture only `41–60%` (`s=1`) / `50–69%` (`s=2`) of 1-head energy (`31–48%` 12-head), leaving perpendicular logits `4.5–12.2` (`exp(4.5)=90×` weight error) and `B = 9.2–14.6 >> 3` → **`0%` Chebyshev cert**. |
+| **Track 46 · Gibbs-centered bilinear Whitney FMM & fixed-anchor `O(Nd)` prefix** | **Refuted on QFN** | At `16K`, even with offline oracle anchor & exact `g_exact`, Whitney tiles hit `g_exact p50 = 13.7–15.2` (12-sib) / `5.4–14.0` (per-head), `min ≥ 1.87`, `g_guard p50 = 20.9–39.4` → **`0.00%` accept / `100.0%` rejected**; fixed-anchor prefix `g_exact p50 = 8.5–21.2` → **`0.00%` accept**. |
+| **Track 47 · Bit-exact Base-16 quartet box hierarchy & 12-sibling main-key cone search** | **Refuted on QFN** | **`L/I = 1.0000`** (`0/64`, `0/256`, `0/1024` boxes pruned at `4K/16K/64K`!), prefill **`0.882×` byte slowdown**; **surprise root cause: NOT RoPE** — removing 100% of RoPE (`pre-RoPE W=16`) still gives `4.37–5.91×` above `t_512` (`0%` pruned), `60–69%` of `|q|·r` is unrotated `NoPE-64`, and k-means `W=16` still prunes `0.00%`. Main-key cone search prunes **`0/256`** even with 12 per-head cones (`δ=0`). |
+| **Track 48 · `H_{1/2}` entropy bound, Alpert-2 wavelets on `V` & MTP sibling reuse** | **Refuted on QFN** | High entropy (`exp(H) = 147–301`, `exp(H_{1/2}) = 1,143–2,246` → `S²/(4k) = 0.14–0.27` even at `k=2048`); broadband `V` (Haar needs `89–95%` blocks for 99% energy, Alpert-2 `91–96%`); MTP same-depth RoPE isometry is exact, but real token content drift (`0.99–1.20`) dwarfs 1-step RoPE drift (`0.018–0.138`) by `7–67×` → **`0%` frozen-frontier reuse**. |
+| **Track 49 · `832B` Full-INT8 / `592B` Proj-INT8 nodes vs MI50 `f_max = 6.99%`** | **Refuted on QFN** | Full-INT8 (`ρ p50 = 25.8–31.5`) and Proj-INT8 (`η p50 = 12.2–12.8`, `ρ = 25.8–31.5`) both give **`0.00%` accept / `f = 100.00%` replay** (**FAIL** vs `6.99%` cutoff). |
+| **Track 6 (`K3`) · `M`-bit cross-row verifier KV union on MI50 `Parts=33`** | **Refuted on MI50 `Parts=33`** | Even at 100% KV overlap with zero union/mask cost, `R=2/4` on `TP4` regressed `M=8` (`557.9 → 565.1/605.6 µs`) — `Parts=33` is LDS/VALU-bound, and 64-tok ordinal shifts break serial `M=1` bit-identity. *(Prefill query-tile top-512 union remains a positive `4.5–8.5×` KV-reuse signal!)* |
+| **Phase 1C · Sharded `J=16` `scoreAndShardSelect` (`M=1`) on MI50** | **Refuted on MI50** | Unfused `scorePoolsSingleRow` + fast `selectPoolsBounded` beat `J=16` sharded merge cleanly (`108.6 vs 220.9 µs` @16K; `164.8 vs 262.4 µs` @64K). |
+| **Track 38/QSA · Adjacent-row `BQ=2` chronological pool union** | **Narrowed / Hold** | `1-row/CTA` `GMAX=12` (`FA2Sparse1Row`, `25600b83a`) matches `BQ=2` (`1.452 vs 1.465 ms` TP4) with **`0` diff bits** (avoiding `BQ=2`'s `~10⁻⁴` FP16 re-tiling shift). |
 | **Track 24A · Reversible GDN undo on `4×MI50` `M=8` with `"LSUP"`** | **Narrowed** | Once `"LSUP"` leaf elimination suppresses `cp1`, `cp4` snapshot (`~47 µs/step`) + `compact_accepted_prefix` (`155 µs/step`) total `~202 µs/step` (`1.0%` of `18.803 ms/step` GPU `ksum`). |
 | **Track 28 · FP32 router screening baseline (`7.77 ms`)** | **Superseded** | Production ROCm already executes Q8 `v_dot4` routing by default (`moe_router_q8 = true`), superseding the pinned FP32 baseline. |
-| **Track 38 · Full 12-head shared KV (`GMAX=12`, `3×4`/`3×2` `fdot2`) + flattened sparse FA2** | **Verified & Shipped (`llaminar@50a2802de`)** | **`0 / 11,796,480` differing bits** on real QFN L3/L23/L43; **`3.56–3.79×`** TP1 (`-17.01 s` @64K) and **`2.52–2.55×`** TP4 (`-5.09 s` @64K) on MI50, `0B` spills on `gfx906;gfx1100`. |
 
 ---
 
@@ -99,3 +115,119 @@ Upgrading to full `GMAX = 12` (`3×4`/`3×2` vectorized `fdot2`) + heavy-first f
 | **TP4 64K cold prefill (all chunks, 12L)** | `8.46 s` | **`3.37 s`** | **`2.51×`** (`-5.09 s`) |
 
 With sparse main attention now at `26.8 ms` (TP4) / `51.9 ms` (TP1) per 512-token chunk, **`scorePools` in the QSA indexer (`75.8 ms` 12L @16K; `198.6 ms` 12L @64K) is now `3×–7×` slower than sparse attention**, making exact multi-row tiled `scorePools` + Track 47's exact quartet box-pruning hierarchy (`I - L > 2A`) the highest-leverage next target to test empirically on trained QFN `pooled_keys`.
+
+
+---
+
+## 4. Batch 16 (Tracks 44–49), Track 6 `K3` & Phase 1C Empirical Refutations + Root-Cause Analysis
+
+### 4.1 Track 47 — Bit-Exact Quartet Base-16 Min/Max Box Hierarchy & 12-Sibling Cone Search
+
+Evaluated directly on real trained `Qwen3.8-Flash-Next-UD-Q4_K_XL` `L3, L23, L43` post-RoPE `pooled_keys` and `prepared_query` (`N = 4,652`, `17,704`, and exact `freq_base = 10^7` RoPE-extended `64K`, cross-checked at `512/512` exact selected-ID parity against `llaminar2`):
+
+| Layer | Horizon (`M=1` Decode) | `I` Pools | `A` Boxes Read | `L` Leaves Scored | `L/I` | `I - L` vs `2A` | `smax` / `t512` | `B16 box_cap` min / med | Boxes `< t512` |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| **L3** | `4K` (real) | 1,024 | 69 / 69 | 1,024 | **1.0000** | `0` vs `138` (**FAIL**) | `10.84 / 3.87` | `32.54 / 36.97` | **0 / 64** |
+| **L3** | `16K` (real) | 4,096 | 273 / 273 | 4,096 | **1.0000** | `0` vs `546` (**FAIL**) | `11.08 / 5.61` | `26.78 / 34.80` | **0 / 256** |
+| **L3** | `64K` (RoPE) | 16,384 | 1,093 / 1,093 | 16,384 | **1.0000** | `0` vs `2,186` (**FAIL**) | `11.45 / 6.31` | `23.58 / 33.83` | **0 / 1,024** |
+| **L23** | `4K` (real) | 1,024 | 69 / 69 | 1,024 | **1.0000** | `0` vs `138` (**FAIL**) | `13.31 / 5.64` | `34.23 / 39.79` | **0 / 64** |
+| **L23** | `16K` (real) | 4,096 | 273 / 273 | 4,096 | **1.0000** | `0` vs `546` (**FAIL**) | `13.85 / 6.44` | `31.98 / 39.02` | **0 / 256** |
+| **L23** | `64K` (RoPE) | 16,384 | 1,093 / 1,093 | 16,384 | **1.0000** | `0` vs `2,186` (**FAIL**) | `13.85 / 7.63` | `31.69 / 38.83` | **0 / 1,024** |
+| **L43** | `4K` (real) | 1,024 | 69 / 69 | 1,024 | **1.0000** | `0` vs `138` (**FAIL**) | `14.00 / 5.97` | `34.87 / 41.00` | **0 / 64** |
+| **L43** | `16K` (real) | 4,096 | 273 / 273 | 4,096 | **1.0000** | `0` vs `546` (**FAIL**) | `12.27 / 5.70` | `30.37 / 38.57` | **0 / 256** |
+| **L43** | `64K` (RoPE) | 16,384 | 1,093 / 1,093 | 16,384 | **1.0000** | `0` vs `2,186` (**FAIL**) | `12.27 / 6.94` | `30.03 / 38.37` | **0 / 1,024** |
+
+- **Prefill (`M=512`, `17.7K` real)**: `A = 298/298`, `L = 4,421.8/4,426` (`L/I = 0.999`, `I-L = 4.2 << 2A = 596`, **`0.882×` byte slowdown / `0.938×` FLOP slowdown** + `+13.3%` memory).
+- **Main-Key 12-Sibling Cone Search (`16K`, `B=64`)**: prunes **`0 / 256` (`0.0%`)** blocks across `1`, `4`, and even `12` per-head cones (`δ = 0`, `U_bh min = 21.2–52.1` vs `max_l med = 10.3–14.1`).
+- **Counterintuitive Root Cause (NOT Primarily RoPE!)**:
+  - Adjacent `pooled_keys` have strong cosine similarity (`cos(k_i, k_{i+1}) p50 = 0.743–0.793` post-RoPE, `0.782–0.818` pre-RoPE), yet RMSNorm pins `‖k‖₂ ≈ 10.9–11.4` and `‖k‖₁ ≈ 95.6–100.6` across `PR eff_rank = 33.6–54.6` (`30.0–34.3` pre-RoPE). Taking coordinatewise `[min, max]` over `W=16` pools allows `q·c + |q|·r` to align **all 128 coordinate half-widths coherently with `sign(q)`** (`O(d)` instead of `O(√d)`), inflating `box_cap` to **`3.7×–8.8×` above `t_512`** and **`2.0×–3.2×` above global `smax`**.
+  - **Exact `W=16` Subspace & Clustering Ablation (`box_cap p50 / t512`, `% pruned`)**:
+    - Post-RoPE chronological `128D`: **`6.37× / 6.15× / 6.32×`** (`0.00%` pruned)
+    - **Pre-RoPE chronological `128D` (100% of RoPE removed)**: **`4.37× / 5.50× / 5.91×`** (`0.00%` pruned)
+    - **Chronological `NoPE-64` ONLY (zero rotary dims)**: **`5.60× / 5.13× / 5.22×`** (`0.00%` pruned)
+    - **Non-chronological K-Means clustered `128D`**: **`5.85× / 5.65× / 5.79×`** (`0.00%` pruned)
+    - **Non-chronological K-Means clustered `NoPE-64` ONLY**: **`4.48× / 4.52× / 4.63×`** (`0.00%–0.39%` pruned)
+    - Band share of `|q|·r` at `W=16` (post-RoPE): `rope_high24 = 6.8%–8.9%`, `rope_low40 = 23.8%–30.9%`, **`nope64 = 60.2%–69.4%`**.
+    - Even fanout `W=2` prunes `0.10%–0.32%` (`2.02–2.12×` above `t_512`), and L2 ball bounds prune `0/73`.
+  - **Design Rule**: Any coordinatewise (`L_∞`/box) envelope over multi-vector groups in `d = 128..256` RMSNormed space fails unconditionally — even without RoPE and even with offline k-means clustering. Bounds must be **per-pool** (e.g., Phase 2A INT8, zero cross-pool spread) rather than multi-pool coordinate boxes.
+
+### 4.2 Tracks 44, 45, 46, 48 & 49 — Empirical Refutations & Root-Cause Map (`17.7K` Real `L3 / L23 / L43`, `ε = 10⁻³`)
+
+| Track | Mechanism Audited | Real-QFN Measurement (`L3 / L23 / L43`, `17.7K`) | Root Cause in Trained QFN |
+|---|---|---|---|
+| **Track 44** | Top-`m` residual peeling (`m=0..4`) + rank-16 `K→V` dipole (`B=64`) | Held-out PCA-16 `med(ρ)` `m=0→4`: `24.62→24.12`, `30.14→28.95`, `28.92→27.94` (`-2%..-4%`); oracle per-block SVD-16 `20.29→19.19 / 22.94→21.91 / 24.41→22.67`; dipole residual `F = 1.2–2.6`, `S = 6.1–9.9`, `D = 2.1–3.7`. **`0.00%` monopole & dipole accept**. | Real key residuals are flat/high-rank across `>> 4` dims (global PR rank `K = 45.0–84.0`, `V = 72.7–89.4`), and `K→V` is not low-rank linear. |
+| **Track 45** | `NoPE-192 × RoPE-64` (`freq_base=10⁷`) + query-span compression (`M_q=16..64`) | `64–75%` `Q` / `69–85%` `K` energy is NoPE, yet fast RoPE pairs still hold `17–40%` (`L=64`) to `45–70%` (`L=4096`) of rotary energy. Query tiles (`1-head`) capture only `41–60%` (`s=1`, `perp_logit = 6.24–12.22`) and `50–69%` (`s=2`, `perp_logit = 4.49–8.65`, `exp(4.5)=90×` ratio distortion), `B = 9.2–14.6 >> 3` (`12-head`: `s=2` only `31–48%`). **`0%` Chebyshev cert**. | Real prefill query tiles are high-rank; low-rank directional states (`s ≤ 2`) omit large perpendicular logit energy. |
+| **Track 46** | Gibbs-centered bilinear Whitney FMM & fixed-anchor `O(Nd)` prefix (`16K`) | 12-sib Whitney `g_exact p50 = 13.65 / 15.21 / 14.35` (`min = 5.59–6.10`, `g_guard p50 = 29.7–39.0`); per-head Whitney `g_exact p50 = 5.43 / 13.97 / 9.84` (`min = 1.87–4.44`, `g_guard = 20.9–39.4`); fixed-anchor prefix `g_exact p50 = 8.52–21.18` (`min = 2.97–9.02`). **`0.00%` accept / `100.00%` rejected**. | Dual centering cannot shrink real intra-tile logit dispersion into the Taylor/Whitney convergence radius, even with an offline oracle anchor. |
+| **Track 48** | Entropy `H_{1/2}`, Haar vs Alpert-2 wavelets on `V` & MTP same-depth isometry | `H_shannon p50 = 5.34–6.05`, `exp(H) = 147–301`, **`S² = exp(H_{1/2}) p50 = 1,143–2,246`** (`S²/(4k) = 0.14–0.27` even at `k=2048`). Real `V` is broadband: Haar needs `40–71%` blocks for 90% energy (`89–95%` for 99%); Alpert-2 is slightly worse (`42–73%` / `91–96%`). MTP same-depth `pos_drift = 0` is exact, but real token content drift (`0.99–1.20`) dwarfs 1-step RoPE drift (`0.018–0.138`) by **`7×–67×`** (`content_drift * R_blk = 19.4–27.1`). **`0%` reuse-gate accept**. | Real attention is high-entropy; `V` is broadband along sequence position; MTP token content drift completely dominates RoPE drift. |
+| **Track 49** | `832B` Full-INT8 / `592B` Proj-INT8 nodes vs MI50 `f_max = 6.99%` 262K 10× cutoff | Full-INT8: `η p50 = 0.13–0.19`, `ρ p50 = 25.76–31.50` → **`0.00%` accept, `f = 100.00%` replay** (**FAIL**). Proj-INT8: omitted `‖Eμ‖` drives `η p50 = 12.21–12.76` (`exp(2η) > e²⁴`), `ρ = 25.76–31.50` → **`0.00%` accept, `f = 100.00%` replay** (**FAIL**). | Compact INT8 nodes inherit the same `ρ ~ 26–32` spherical floor (plus center-projection error on `592B`). |
+
+### 4.3 Track 6 `K3` Verifier KV Union & Phase 1C Sharded `M=1` Indexer — Hardware Refutations on MI50
+
+- **Track 6 (`K3`) `M`-bit Cross-Row Verifier KV Union on MI50 `Parts=33`**: Even at **100% KV overlap (`N=2048` identity)** with zero union-build, zero `M`-bit mask, and zero extra scratch, multi-row KV sharing (`R=2/4` rows/CTA) on `TP4` (`6Q/1KV`) measured **`557.9 → 565.1 / 605.6 µs`** (`M=8`, regression) and `942.5 → 880.4 µs` (`M=16`, only `-5.2 µs/L`); `80%`-overlap vs independent sets at `64K` measured identical `86.5 vs 88.0 µs`. MI50 `Parts=33` is LDS/VALU (`fdot2`/`hfma2`) bound (`46.6 µs/L` for `16.8 MB` KV at `M=8 TP4`), NOT HBM2-KV-bandwidth bound, and sparse `4K–64K` ordinal shifts across 64-token `part = ordinal/64` boundaries break serial `M=1` FP16 `__hfma2` bit-identity unless split into 3–4 kernels with new BOM scratch (`>30 µs/L` overhead). *(Contrast: for **prefill** query tiles `M=16..32`, top-512 KV reuse is `4.5×–8.5×` without `Parts=33` barrier overhead — see §6.2.)*
+- **Phase 1C Sharded `J=16` `scoreAndShardSelect` (`M=1` Decode) on MI50**: Unfused `scorePoolsSingleRow` + wave-adaptive `selectPoolsBounded` beat `J=16` sharded merge decisively (`108.6 vs 220.9 µs` @16K; `164.8 vs 262.4 µs` @64K) on MI50.
+
+---
+
+## 5. Verified Bit-Exact Hardware Wins & Updated Production Baselines (`llaminar@9acd0b517..a10e82b7e`)
+
+While distributional attention pruning in Tracks 4, 38, 40–42, and 44–49 failed on trained QFN, **exact algebraic/structural tracks and GPU systems kernels delivered large, strictly bit-exact (`0` differing bits) production wins** on both AMD `4×MI50` (`gfx906`) and NVIDIA `2×RTX 3090` (`sm_86`):
+
+### 5.1 New Exact MI50 QSA Baseline (Any Future Pruning Proposal Must Beat These Numbers!)
+
+Four strictly bit-exact (`memcmp == 0`, `0B` spills, `0B` private on `gfx906;gfx1100`) commits (`llaminar@211212dda`, `25600b83a`, `89af84202`, `fc25a11b3`) on top of `50a2802de` cut 12-layer TP4 QSA at `64K` from `~277 ms/chunk` (`pre-50a2802de`) / `236.82 ms/chunk` (`post-50a2802de`) down to **`42.59 ms/chunk`** (**`6.5×`** cumulative, **`5.56×`** over `50a2802de`, **`-194.2 ms/chunk`**):
+
+| Commit (`llaminar`) | Bit-Exact Mechanism | Measured MI50 `GPU[0]` 12-Layer Captured Speedup |
+|---|---|---|
+| **`211212dda`** | Multi-row LDS-tiled `scorePoolsTiled32/16` + `scorePoolsSingleRow` + wave-adaptive `selectPoolsBounded` | **Prefill `M=512` Indexer**: @64K `209.31 →` **`22.64 ms`** (**`9.24×`**, `scorePools` **`13.06×`**); @16K `48.42 →` **`8.43 ms`** (**`5.75×`**); @4K `11.47 →` **`3.75 ms`** (**`3.06×`**). **Decode `M=1`**: @64K `274.2 → 164.8 µs` (**`1.66×`**), @16K `165.2 → 108.6 µs` (**`1.52×`**). **Verifier `M=8/16` @64K**: **`1.88× / 2.65×`**. |
+| **`25600b83a`** | Dedicated `1-row/CTA` proven-sparse (`prefix ≥ 2051`) `FA2Sparse1Row` (`56–63` VGPR, `4 CTAs/CU = 100%` occupancy) | **Prefill `M=512` Sparse FA2**: **TP4** @4K/16K/64K `26.89/27.13/27.51 →` **`17.94/18.26/19.95 ms`** (**`1.50×/1.49×/1.38×`**); **TP1** `50.46/52.65/54.14 →` **`44.92/46.14/47.68 ms`** (**`1.12–1.14×`**). **Total 12L QSA @64K**: TP4 **`42.59 ms`**, TP1 **`70.31 ms`**. |
+| **`89af84202`** | 2-barrier wave64 DPP+`__shfl_xor` `prepareHead` + single-launch `ProvenNoRanking` fusion (`22` VGPR, `512 B` LDS) | **12L `ProvenNoRanking`**: `M=8, N=2048` `~288 →` **`117.4 µs/step`** (**`-170 µs/step`**, `73.6 µs` GPU kernel); `M=1, N=2048` `153.1 → 114.2 µs`; `M=512, N=595/2048` `213 → 116 µs` / `260 → 178 µs`. |
+| **`fc25a11b3`** | `selectedAttentionFP16Tiles33G12` (`G=12`, 12 active waves/CTA, `45` VGPR, `40.7 KB` LDS) | **12L Verifier `TilesOnly`**: **TP1** `M=16` `1.34–1.42×` (`-0.41..-0.99 ms`), `M=8` `1.30–1.39×` (`-0.20..-0.50 ms`); **TP2** `M=16` `1.32–1.38×` (`-0.20..-0.45 ms`), `M=8` `1.22–1.35×` (`-0.12..-0.18 ms`). Zero regression on `TP4`/`M=1`. |
+
+### 5.2 Exact Algebraic & Codebook Wins Shipped on `4×MI50` and `2×RTX 3090`
+
+- **Track 31B Full Layer-47 Continuation Lightcone + Layer-1 PLE Dedup + Live UAF Fix**:
+  - **ROCm `4×MI50` (`9acd0b517`, `863a10b4f`)**: Combined with in-LDS fused `phase6a1WYInvAndMat`, Quad-DPP `P6b_WYState`, and vectorized `phase6SerialRecurrence`, dropped `UD-IQ4_XS PF595` **`248.84 → 241.00 ms` (`2,468.9 tok/s`, clearing the `<= 242.2 ms` 85% roofline gate)** and `UD-Q4_K_XL PF595` **`236.69 → 228.04 ms` (`2,609.2 tok/s`)**, `64/64` bit-exact, `0B` spills on `gfx906;gfx1100`.
+  - **CUDA `2×RTX 3090` (`a0d44fd40`)**: Track 31B terminal Layer-47 trimming dropped `--no-mtp` `PF595` **`189.06 → 183.39 ms` (`-5.67 ms` / `3,244.4 tok/s`)** on `UD-IQ1_S` and **`226.36 → 219.86 ms` (`-6.50 ms` / `2,706.3 tok/s`)** on `UD-IQ1_M`, `64/64` bit-exact, `ord == f7 == f15 == dyn`, `0B` spills.
+  - **Live Bug Fix (`655c3d902`)**: Confirmed and fixed the `read_node->device` use-after-free in `MoEIntermediateShardPipeline.cpp` identified in the audit.
+- **Batch 14 Bit-Exact Codebook Decode — Tracks 34, 35 & 36 on CUDA `2×RTX 3090` (`a10e82b7e`)**:
+  - Track 34 (`Q6_K` 3-op `IMAD 0x00401004u` + `PRMT 0x3401u` + 2-op centering, plus `Q4_0`/`Q5_0`/`Q3_K` 2-op centering), Track 35 (Ampere sign-gated `prmt.b32` for `IQ4_NL`/`IQ4_XS` and 2-word `MXFP4`), and Track 36 (`16 KiB → 4 KiB` compact `IQ1_S`/`IQ1_M` ternary mirror + 2-op carry-free sign apply): **`UD-IQ1_S` `PF595` `-1.01 ms`** (`188.11 ms` / `3,163.0 tok/s`), `M1` `8.26 → 8.23 ms` (`121.44 tok/s`), `fixed7` `21.76 → 21.68 ms/tx` (`184.52 tok/s`); **`UD-IQ1_M` `PF595` `-0.43 ms`** (`225.93 ms`), `M1` `8.62 → 8.58 ms` (`116.61 tok/s`); **`64/64` bit-exact (`0` diff bits)**, `0B` spills across all 65 CUDA TUs.
+
+---
+
+## 6. Machine-Readable Real-QFN Activation Characterization Profile & Positive Structural Signals
+
+To prevent future tracks from calibrating bounds on synthetic low-rank or spiky priors, the full measured activation statistics from authentic `Qwen3.8-Flash-Next-UD-Q4_K_XL` (`L3, L23, L43`, `17,704` real code+prose tokens, evaluated at `4K` and `16K` horizons) are checked into:
+
+- **Dataset**: [`data/qfn_empirical_activation_profile.json`](../data/qfn_empirical_activation_profile.json) (`schema_version = 1.0.0`, 152 KB)
+- **Extractor**: [`scripts/extract_qfn_activation_profile.py`](../scripts/extract_qfn_activation_profile.py)
+
+### 6.1 Summary of Authentic Trained-QFN Activation Geometry (`16K` Horizon, `L3 / L23 / L43`)
+
+| Quantity | `L3` | `L23` | `L43` |
+|---|---:|---:|---:|
+| **Indexer `‖q‖₂ / ‖k‖₂` (`p50`)** | `11.10 / 10.92` | `11.25 / 11.40` | `11.25 / 11.16` |
+| **Indexer `K_post / K_pre` SVD PR eff. rank** | `54.58 / 34.29` | `33.59 / 29.96` | `39.12 / 32.77` |
+| **Indexer `cos(k_i, k_{i+1})` (`post / pre`, `p50`)** | `0.743 / 0.791` | `0.793 / 0.818` | `0.761 / 0.782` |
+| **Indexer `s_513 / s_512 / s_1` (`16K`)** | `5.6121 / 5.6127 / 11.08` | `6.4415 / 6.4415 / 13.85` | `5.7026 / 5.7029 / 12.27` |
+| **Main `‖Q‖₂ / ‖K‖₂ / ‖V‖₂` (`p50`)** | `20.17 / 20.93 / 7.58` | `21.37 / 23.97 / 8.46` | `20.63 / 23.08 / 6.98` |
+| **Main Global SVD PR rank (`K_post / K_pre / V`)** | `84.05 / 66.73 / 72.73` | `45.02 / 39.35 / 89.40` | `55.09 / 53.29 / 84.62` |
+| **Main `S_V` global max / `D_V` 64-tok `p50`** | `9.92 / 2.99` | `6.06 / 2.25` | `6.87 / 3.73` |
+| **Main Logit gap `max - s_j` (`p50 / p90 / max`)** | `10.89 / 14.89 / 23.89` | `12.69 / 17.71 / 30.97` | `10.90 / 14.97 / 27.61` |
+| **Main `% keys` with gap `> {14, 17.33, 21.5, 40}`** | `16.1 / 1.55 / 0.006 / 0.0%` | `36.2 / 11.65 / 1.242 / 0.0%` | `16.3 / 2.25 / 0.059 / 0.0%` |
+| **Main Sink `α(tok0)` `p50` (`p90 / max`)** | `0.0148` (`0.086 / 0.300`) | `0.0045` (`0.058 / 0.378`) | `0.0574` (`0.139 / 0.267`) |
+| **Main `exp(H)` / `exp(H_{1/2})` (`p50`)** | `218.8 / 1,987.6` | `147.2 / 1,142.8` | `301.2 / 2,245.5` |
+| **Main Softmax mass in `top-{16, 64, 256, 2048}`** | `46.3 / 66.1 / 81.4 / 95.6%` | `50.0 / 71.3 / 87.7 / 98.3%` | `42.6 / 60.8 / 76.9 / 95.0%` |
+| **Native QSA-2048 mass recall (`16K / 4K`, `p50`)** | `86.9% / 95.4%` | `89.1% / 96.0%` | `83.1% / 97.0%` |
+| **12-head GQA logit Pearson corr / `|U|/(12·64)`** | `0.626 / 0.452` | `0.836 / 0.319` | `0.845 / 0.323` |
+
+### 6.2 Four Positive Structural Signals (Where Fruitful Real-QFN Theorems Actually Live)
+
+1. **Per-Pool Symmetric INT8 Exact Indexer Screening (Phase 2A — `0` Diff Bits!)**:
+   - Unlike multi-pool coordinate boxes (`0%` pruned) and raw INT4 (`100%` ambiguous due to `crest ≈ 2.7–3.1`), **per-pool symmetric INT8 (`128 B/pool + 4 B scale`) exact interval screening** resolves **`86.7%–92.0%`** of all pools on real QFN at `16K` (**`DefOut = 79.5%–82.8%`, `DefIn = 7.2%–9.3%`, `Ambig = ONLY 8.0%–13.3%`**; half-width `±0.185–0.269`).
+   - Clears `128n + 512b < 512n` (`b/n = 0.08–0.13 << 0.75`) by a wide margin: **cuts effective indexer HBM bandwidth `2.6×–2.9×`** (`~187 B/pool` vs `512 B/pool`, plus `4×` `v_dot4`/`dp4a` compute) while remaining **100% strictly bit-identical** via exact FP32 refinement on the `~10%` ambiguous band. Per-pool quantization (or Hadamard-rotated INT4/INT6 per-pool bounds) avoids cross-pool geometric spread completely!
+2. **Cross-Query Top-512 Reuse Across Prefill Query Tiles (`4.5×–8.5×` KV Reuse)**:
+   - Adjacent prefill queries share `58%–71%` (`d=1`) and `40%–50%` (`d=16`) of their top-512 pools. A contiguous `M=16` query tile's union covers only `1,536–1,850` pools (**`4.47×–5.48×` KV reuse**); `M=32` covers `1,954–2,361` pools (**`6.94×–8.53×` KV reuse**). Exact union-based KV coalescing for **prefill** query tiles (without decode-style `Parts=33` barrier overhead) is a high-yield bit-exact direction.
+3. **12-Head GQA Sibling Correlation & Heavy-Key Union Sharing (`2.0×–3.8×`)**:
+   - The 12 Q heads sharing 1 KV head exhibit strong logit Pearson correlation (`0.626–0.845`) and `2.0×–3.8×` heavy-key union sharing (`|U|/(12K) = 0.27–0.51`), explaining why bit-exact `G=12` shared-KV kernels won `2.55×–3.79×` (prefill) and `1.37×` (TP1 verifier).
+4. **Spherical Lag-1 Locality (`cos = 0.74–0.82`) & Native QSA-2048 Mass Recall (`83%–97%`)**:
+   - Consecutive `pooled_keys` have strong L2-spherical cosine similarity (just not L1-box compactness), favoring residual/quantized-delta or per-pool quantized exact screening over axis-aligned boxes, while accelerating native QSA-2048 directly beats replacing dense attention with low-rank/tree/sink surrogates.
