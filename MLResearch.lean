@@ -106,3 +106,14 @@ import MLResearch.CodebookBitplaneOpt
 import MLResearch.CodebookNibbleLUTOpt
 import MLResearch.CodebookGridVQOpt
 import MLResearch.CrossArchCodebookDispatch
+
+-- Nearer-linear long-context GQA scaling via OpenAI, Anthropic, and DeepMind Lean transfers (Tracks 38–43):
+-- tropical–softmax splitting & lopsided heavy-hitters, shifted Chebyshev–Bernstein prefix-sum GQA & Alon rank barriers,
+-- Dobrushin sink contraction & QJL audit, anisotropic orthogonal-complement projected trees & polar entropy barriers,
+-- unified 4-tier H-GQA & Llaminar b175b9e5 audit, and adjacent-field transfers (Whitney dyadic, spherical t-designs, W1 coresets, E8/HOSVD/Rudin–Shapiro)
+import MLResearch.GQATropicalLopsidedAndTensorCuts
+import MLResearch.GQAChebyshevRankAndDFT
+import MLResearch.GQADobrushinSinkAndQJL
+import MLResearch.GQAAnisotropicCoveringAndSketch
+import MLResearch.GQAHybridNearLinearAndLlaminar
+import MLResearch.GQAAdjacentFieldTransfers
