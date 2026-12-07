@@ -128,3 +128,14 @@ import MLResearch.GQACenteredBilinearWhitneyFMM
 import MLResearch.GQASubquadraticDiscoveryAndGroupTest
 import MLResearch.GQAEntropyPhaseWaveletAndReuse
 import MLResearch.GQAWarpCoherentCompactNodesAndRoofline
+
+-- Real-QFN recalibrated bit-exact attention wave (Tracks 50–55, grounded on trained QFN L3/L23/L43 activation profile & llaminar@fc25a11b3):
+-- per-pool Q8×K8 exact screening & 16-subset joint 4-head ReLU envelopes; sub-byte K32, closed-loop spherical lag-1 DPCM & split-band cascades;
+-- active-row-compacted prefill query-tile KV union & bit-exact micro-tiling; cross-query tiled indexer fusion & independent-batch collapse;
+-- B_q×G_12 shared-KV blocking, real-QFN-calibrated main-KV quantization & QSA-2048 mass recall; spherical concentration obstructions & calibrated MI50/XTX/3090 rooflines
+import MLResearch.QFNPerPoolExactScreenAndJointReLU
+import MLResearch.QFNSubByteDeltaAndBandCascade
+import MLResearch.QFNPrefillTileUnionAndCompaction
+import MLResearch.QFNTiledIndexerFusionAndCoalescing
+import MLResearch.QFNGQASharedKVAndCalibratedCompression
+import MLResearch.QFNSphericalObstructionsAndRoofline

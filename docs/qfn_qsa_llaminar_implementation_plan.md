@@ -34,6 +34,8 @@ Batch 11 (Tracks 16–21) adds MLA and microscaling arithmetic, forced-token blo
 
 **Batch 16 (Tracks 44–49) — Streaming trees and certified full-prefix GQA** adds six modules of 28 public theorems each. Qualify peeled cores, rotary bands, Gibbs moments and sibling cover reuse against dense attention. Check quartet discovery against pinned QSA and price compact traversal on all three GPUs. [Batch 16 implementation wave](#batch-16--tracks-4449-implementation-wave)
 
+**Batch 17 (Tracks 50–55) — Real-QFN recalibrated bit-exact attention** adds six modules of 28 public theorems each (`168` theorems total), calibrated directly against [qfn_empirical_activation_profile.json](../data/qfn_empirical_activation_profile.json) and the shipped `llaminar@fc25a11b3` MI50 QSA baseline (`42.59 ms` TP4 / `70.31 ms` TP1 @64K). Qualify per-pool `Q8 × K8` exact indexer screening, sub-byte/closed-loop delta cascades, active-row-compacted prefill KV union, tiled cross-query ambiguity coalescing, and real-QFN main-KV compression against the live `scorePoolsTiled32` + `FA2Sparse1Row` baseline. [Batch 17 implementation wave](#batch-17--tracks-5055-implementation-wave)
+
 ### Operator contract
 
 - **Acquire the mask.** Each of the 12 QSA layers among 48 trunk layers has four 128-dimensional index Q heads and one shared 128-dimensional index K head. At prefix length $p$, zero-based live row $i$ sees $v=p+i+1$, $n_i=\lfloor v/4\rfloor$ complete pools and $v\bmod4$ tail tokens. Average each complete quartet of raw K in ascending order, apply weighted RMSNorm, then split-half RoPE on coordinates 0–63 at the first member's absolute position. Prepare each Q at its own position. Use the admitted casts, norm weights, epsilon and frequency producer. Score the prepared FP32 operands with four independent native dots, ReLU on each, ascending unweighted head sum and the final stored FP32 scale `0.08838834764831844055f`. The indexer is replicated across main-head TP participants. [GPU preparation and scorer](https://github.com/llaminar/llaminar/blob/b175b9e5d2b7643b18d6664db358e2bd9be90da0/src/v2/kernels/qwen4exp/QwenSparseGPU.cuh#L88-L258)
@@ -610,6 +612,48 @@ Freeze the device, arithmetic, KV codec, rotary source, prompt IDs and per-coord
 | Discovery | Cross 2,051→2,052 with tied index scores and compare every ID and count. At 262K reproduce 65 box reads and 512 scored pools on the cluster, all 65,536 pools on the diffuse control. At 16K require one and four cones to find the same four main heavy IDs. |
 | Wavelets and sibling reuse | Use uniform mass on $2k$ tokens to attain the tail bound. At 4K require zero Alpert details on a ramp and check the weight/value pairing on noise. Cross ring wrap and M4/M8/M16 zero, partial and full commit. Match the next serial M1 row after cover and KV rollback. |
 | Compact traversal and latency | Require both INT8 layouts within $10^{-3}$ on all 1,024 fixture rows and all twelve BFS cuts equal to their independent cuts. Run quiet matched A/B/A at 4K, 16K, 64K and 262K for cold M512 prefill, warm M1 and cold M1. Ship per cell after parity and model gates, ≥2% median full-request gain, paired 95% lower bound above 1.00, p95/p99 upper ratios ≤1.01 and the short-request guard. Hold modeled-only gains and reject enclosure or word violations. |
+
+## Batch 17 / Tracks 50–55 implementation wave
+
+Calibrated directly on trained `Qwen3.8-Flash-Next-UD-Q4_K_XL` (`L3/L23/L43`, `17,704` real tokens) and the updated `llaminar@fc25a11b3` MI50 QSA baseline (**`42.59 ms` TP4** = `22.64 ms` `scorePoolsTiled32` + `19.95 ms` `FA2Sparse1Row`; **`70.31 ms` TP1** = `22.64 ms` + `47.68 ms`). Run both suites from the research repository root and measure every candidate against `scorePoolsTiled32` + `FA2Sparse1Row` with strict bit-identity (`0` differing ID/output bits) for Tracks 50–53. [Tracks 50–52 report](qfn_recalibrated_screen_delta_union.md) · [Tracks 53–55 report](qfn_recalibrated_tiled_gqa_obstruction.md) · [Empirical audit §5–§6](qfn_empirical_trained_qfn_mi50_audit.md) · [Qualification thresholds](#ship-hold-or-reject)
+
+```sh
+python3 qfn_recalibrated_screen_delta_union_experiments.py
+python3 qfn_recalibrated_tiled_gqa_obstruction_experiments.py
+```
+
+### Track 50 — Per-pool `Q8 × K8` exact indexer screening & joint 16-subset ReLU bounds
+
+Store one `134 B` packed (`136 B` 8-byte aligned) symmetric INT8 record per completed quartet (`128 B` signed bytes + `4 B` FP32 scale + `2 B` outward-rounded FP16 residual norm `‖e_k‖₂`). Accumulate exact signed `int32` dots (`128 × 127² = 2,064,512 ≪ 2³¹`) using `v_dot4`/`dp4a` with zero-cross-term bilinear error (`‖q‖₂‖e_k‖₂ + ‖e_q‖₂‖k̂‖₂` or `‖q̂‖₂‖e_k‖₂ + ‖e_q‖₂‖k‖₂`). Optionally evaluate the 16-subset joint 4-head ReLU bound (`2×` tighter on orthogonal heads at `0 B` extra key storage; erase dead heads using `max(r_L2, r_L1)` to preserve exact upper max). Inflate both endpoints by `γ_14` FP32 cushion, refine only `Ambig` pools in native FP32 with lowest-ID tie priority, and verify `0` differing selected IDs against `scorePoolsTiled32`. Measure actual `Q8 × K8` ambiguity rate on real `L3/L23/L43` (`FP32 × K8` measured `7.96–13.28%` → `2.53–2.93×` byte cut at `16K`). [Per-pool screening proofs](../MLResearch/QFNPerPoolExactScreenAndJointReLU.lean)
+
+### Track 51 — Sub-byte `K32`, closed-loop lag-1 delta DPCM & split-band cascades
+
+Before building sub-byte codecs, enforce the exact single-stage replay ceilings against `134 B` INT8 (`a_5 - a_8 < 3/32` = `< 384 / 1,536 / 6,144` pools; `a_6 - a_8 < 1/16` = `< 256 / 1,024 / 4,096` pools at `16K / 64K / 262K`). If testing lag-1 spherical delta coding (exploiting `cos(k_i, k_{i+1}) = 0.74–0.82` → `0.57–0.67×` residual norm), use **closed-loop DPCM** (`k̂_i = α_i k̂_{i-1} + Q(k_i - α_i k̂_{i-1})`) so quantization errors never accumulate across segment length `L` (`L ≥ 9` for INT5 / `L ≥ 13` for INT6 before replay), and charge native decoder rounding + anchor refresh (`512 B` every `L` pools). Reject `104D` split-band skipping on `L3`-like layers (`16.6%` `rope_high24` energy) unless pass-2 fetch rate passes `B_lo + p_2 B_hi < B_full`. [Sub-byte & delta proofs](../MLResearch/QFNSubByteDeltaAndBandCascade.lean)
+
+### Track 52 — Active-row-compacted prefill query-tile KV union (`M = 4..32`)
+
+Target HBM2-bound prefill `FA2Sparse1Row` (`646 GB/s` TP4 / `540 GB/s` TP1, NOT LDS/VALU-bound decode `Parts=33`). Build contiguous `M ∈ {4, 8, 16, 32}` query-tile unions (`2.09–8.53×` measured KV reuse on real `16K` QFN) with **warp-compacted active-row dispatch** (or core `m_p ≥ τ` shared + singleton streaming) so useful `fdot2` MACs stay strictly `M · K` (`1.00×` VALU, avoiding naive dense masking's `1.72–4.61×` VALU blowup). To keep strict `0`-bit parity with `FA2Sparse1Row`, maintain per-row chronological 16-pool (`64`-token) micro-tile boundaries rather than mixing pools into union-level FP16 local-max tiles. Charge union build, compaction scatter, and dispatch metadata against `19.95 ms` TP4 / `47.68 ms` TP1. [Prefill union proofs](../MLResearch/QFNPrefillTileUnionAndCompaction.lean)
+
+### Track 53 — Fused `scorePoolsTiled32` + Phase 2A `Q8 × K8` cross-query refinement
+
+Stage `136 B` aligned INT8 pools in `64 KiB` LDS (`361` pools @ `B_q=32` vs `96` FP32) or `48 KiB` SMEM (`240` vs `64`), cutting staging barriers **`3.71–3.80×`** across `16,384` pools. **First measure the unmeasured cross-row ambiguity union `u = |⋃_r Ambig_r| / I`** on real contiguous `B_q = 16 / 32` prefill tiles: ship only where `u < 47/64` (`73.4%`) aligned HBM break-even and `a < 3/4` `v_dot4` compute break-even hold after charging both passes and compaction. **Never mix unrelated decode requests into one refinement tile** (`1 - (1 - a)^32 = 93.06%–98.96%` at `a = 8–13.3%`, regressing `1.20×` in aligned bytes before overhead). [Tiled fusion proofs](../MLResearch/QFNTiledIndexerFusionAndCoalescing.lean)
+
+### Track 54 — Generalized `B_q × G_12` shared KV & real-QFN-calibrated main-KV compression
+
+Retain `G = 12` (`FA2Sparse1Row` `56–63` VGPRs ≤ `64`-VGPR 4-wave `gfx906` cliff; `Tiles33G12` `45` VGPRs / `40.7 KiB` LDS) and avoid double-counting already-shipped `G = 12` reuse against `fc25a11b3`. If qualifying opt-in `FP16 → INT8` main-KV compression (`64/33×` HBM contraction including `8` FP16 block scales per `256`-dim K+V head) to accelerate HBM-bound `FA2Sparse1Row`, gate on the certified-$\varepsilon$ model panel because worst-case real-QFN max-norm ceilings (`S_V = 6.06–9.92`, `‖K‖₂ = 21–24`) are wide (`3.29–4.27` deterministic vs tight runtime residual/isotropic `E/√d` RMS) — and reject uncertified `H_64 INT4` where worst-case coherent midpoint rounding attains `4.058` `L_∞` error on `S_V = 9.92`. Remember native QSA-2048 already carries `(1 - M_QSA) · D` mass-recall error (`M_QSA = 83–97%`), so bit-exact QSA acceleration adds `0` drift to the trained attention contract. [GQA & compression proofs](../MLResearch/QFNGQASharedKVAndCalibratedCompression.lean)
+
+### Track 55 — Spherical concentration design gates & stacked MI50/XTX/3090 rooflines
+
+Enforce three **permanent negative gates** before formalizing any new QFN attention proposal: (1) reject multi-vector coordinatewise $L_\infty$ boxes (proven `√d` coherent-sign blowup even at zero RoPE and k-means on `NoPE-64`); (2) reject low-rank PCA/peeling/secant/Whitney/Chebyshev/Rényi-`1/2` full-attention certificates on RMSNormed high-PR spheres (`r_PR = 45–84`, `cosh(16) > 4×10⁶`, `exp(4.5) > 90`, `exp(H_{1/2}) = 1,143–2,246`); and (3) price every candidate against `llaminar@fc25a11b3` (`42.59 / 70.32 ms` @64K, `110.51 / 138.24 ms` @262K) using the stacked Amdahl law `(i + f) / (i·x + f·y)` (`2.56–2.98×` @64K / `2.14–2.36×` @262K conditional on `u = 25%` ambiguity union & `4×` compacted KV gain; score-kernel-only `2.86×` MI50 / `1.94×` XTX / `2.40×` 3090). [Obstruction & roofline proofs](../MLResearch/QFNSphericalObstructionsAndRoofline.lean)
+
+### Pinned parity matrix for Batch 17 real-QFN recalibrated attention
+
+| Required case | Fixture and pass condition |
+|---|---|
+| Per-pool `Q8 × K8` & dead-head gate | Replay `776`-pool `Q8 × K8` fixture (`141` ambiguous replays, cutoff tie) and require `0` differing bits across all `512` IDs; verify `20,480` dual-quantized enclosures across `B_q = 16 / 32` (`0 / 1,048,576` differing selected-ID bits). Verify the 16-coord dead-head counterexample for `min(L2, L1)` vs exact erasure under `max(L2, L1)`. |
+| Sub-byte, closed-loop DPCM & cascade | Verify closed-loop error invariance across `384` steps (`L3/L23/L43` calibrated cosines, INT5/INT6) vs open-loop linear unit drift (`64`). Check `K32` hot/flat/grid-aligned ratios (`2:1`, `8:8`, `0:0`) and enforce `INT5/INT6` replay ceilings (`< 384/256` @16K, `< 1,536/1,024` @64K, `< 6,144/4,096` @262K). |
+| Active-row compaction & bit-exact micro-tiles | Verify compacted prefill union reproduces all `1,920` FP32 tile words (`0` diff bits) and `0 / 24,576` differing FP32 attention words across `32` rows × `12` heads; reproduce the two-weight binary16 max-shift witness (`\|Δ\| = 0.00004470`). |
+| Cross-query ambiguity union & hardware A/B/A | Measure real `u = \|⋃_r Ambig_r\| / I` on `16K/64K` contiguous `B_q = 16 / 32` tiles before committing kernel work; verify identical-top-512 full-ambiguity counterexample and independent-batch collapse (`93.06% / 98.96%`). Ship per cell only after strict `0`-bit parity, `0 B` spills, ≥2% full-request quiet A/B/A gain against `llaminar@fc25a11b3`, and short-request guard. |
 
 ## Accuracy and bit-parity matrix
 
