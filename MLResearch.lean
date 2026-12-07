@@ -90,3 +90,12 @@ import MLResearch.MI50SDMAMicrobatchAndBarriers
 import MLResearch.MI50HyperConnectionFusion
 import MLResearch.PrefillMoEPruningAndSparseGDN
 import MLResearch.PracticalFastMatmulAndMI50GEMM
+
+-- Exhaustive quantization codebook optimal decode & cross-architecture dispatch wave (Tracks 33–37, all 23 Llaminar formats × GEMV/GEMM × MI50/7900XTX/3090):
+-- uniform/asymmetric packed-integer, split-bitplane zero-LDS scatter, 16-entry nibble-LUT register permutes, large IQ grid VQ & parity ROM,
+-- and unified 138-cell cross-architecture dispatch matrix
+import MLResearch.CodebookUniformPackedOpt
+import MLResearch.CodebookBitplaneOpt
+import MLResearch.CodebookNibbleLUTOpt
+import MLResearch.CodebookGridVQOpt
+import MLResearch.CrossArchCodebookDispatch
