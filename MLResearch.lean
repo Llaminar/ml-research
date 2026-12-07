@@ -139,3 +139,9 @@ import MLResearch.QFNPrefillTileUnionAndCompaction
 import MLResearch.QFNTiledIndexerFusionAndCoalescing
 import MLResearch.QFNGQASharedKVAndCalibratedCompression
 import MLResearch.QFNSphericalObstructionsAndRoofline
+
+-- Real-QFN live-probe recalibration wave (Tracks 56–57):
+-- cross-row ambiguity union u = |⋃ Ambig_r| / I, dense sub-tile vs sparse active-row Pareto dominance & GPU (u, a) gates;
+-- per-owner static & causal block-64 V-mean centering, exact softmax shift-invariance, calibration-shift bias-variance & FA2Sparse1Row ceilings
+import MLResearch.QFNCrossRowAmbiguityAndSubTileSchedule
+import MLResearch.QFNValueMeanCenteringAndCompression

@@ -2,7 +2,7 @@
 
 ## Mission and target revision
 
-**`74` Lean 4 modules · `2,019` public theorems · `15,445` declarations verified by MLAudit at `trustLevel = 0` · `24` deterministic stdlib-only Python 3.10+ verification suites.**
+**`82` Lean 4 modules · `2,243` public theorems · `15,918` declarations verified by MLAudit at `trustLevel = 0` · `28` deterministic stdlib-only Python 3.10+ verification suites.**
 
 Implement and qualify five changes in `llaminar/llaminar` on `qfn-megakernels`, starting at **`b175b9e5d2b7643b18d6664db358e2bd9be90da0`**. Start with an exhaustive native scorer and remove its intermediate score traffic. Introduce certified screening only after measuring real prepared operands. Qualify each change per backend, arithmetic policy, phase and admitted shape. The comparison for an incremental change is the fastest previously qualified exact program for that cell. Keep the pinned build as a second, cumulative control. [Baseline analysis](qfn_qsa_deepinfer_and_eth_analysis.md) · [Optimization proof map](qfn_qsa_optimizations.md)
 
@@ -35,6 +35,8 @@ Batch 11 (Tracks 16–21) adds MLA and microscaling arithmetic, forced-token blo
 **Batch 16 (Tracks 44–49) — Streaming trees and certified full-prefix GQA** adds six modules of 28 public theorems each. Qualify peeled cores, rotary bands, Gibbs moments and sibling cover reuse against dense attention. Check quartet discovery against pinned QSA and price compact traversal on all three GPUs. [Batch 16 implementation wave](#batch-16--tracks-4449-implementation-wave)
 
 **Batch 17 (Tracks 50–55) — Real-QFN recalibrated bit-exact attention** adds six modules of 28 public theorems each (`168` theorems total), calibrated directly against [qfn_empirical_activation_profile.json](../data/qfn_empirical_activation_profile.json) and the shipped `llaminar@fc25a11b3` MI50 QSA baseline (`42.59 ms` TP4 / `70.31 ms` TP1 @64K). Qualify per-pool `Q8 × K8` exact indexer screening, sub-byte/closed-loop delta cascades, active-row-compacted prefill KV union, tiled cross-query ambiguity coalescing, and real-QFN main-KV compression against the live `scorePoolsTiled32` + `FA2Sparse1Row` baseline. [Batch 17 implementation wave](#batch-17--tracks-5055-implementation-wave)
+
+**Batch 18 (Tracks 56–57) — Live-probe recalibration for cross-row ambiguity & `V`-mean centering** adds two modules of 28 public theorems each (`56` theorems total) plus the `schema_version = 1.1.0` live `StageDumper` probes in [`scripts/extract_qfn_activation_profile.py`](../scripts/extract_qfn_activation_profile.py). Qualify sub-tile vs sparse-compacted FP32 refinement against live cross-row ambiguity masks (`u = |⋃ Ambig_r| / I`) and qualify per-owner static vs causal block-64 `V`-mean centering (`FP16 K + centered INT8 V` = `776 B/tok/owner`) against shipped `FA2Sparse1Row`. [Batch 18 implementation wave](#batch-18--tracks-5657-implementation-wave)
 
 ### Operator contract
 
@@ -654,6 +656,31 @@ Enforce three **permanent negative gates** before formalizing any new QFN attent
 | Sub-byte, closed-loop DPCM & cascade | Verify closed-loop error invariance across `384` steps (`L3/L23/L43` calibrated cosines, INT5/INT6) vs open-loop linear unit drift (`64`). Check `K32` hot/flat/grid-aligned ratios (`2:1`, `8:8`, `0:0`) and enforce `INT5/INT6` replay ceilings (`< 384/256` @16K, `< 1,536/1,024` @64K, `< 6,144/4,096` @262K). |
 | Active-row compaction & bit-exact micro-tiles | Verify compacted prefill union reproduces all `1,920` FP32 tile words (`0` diff bits) and `0 / 24,576` differing FP32 attention words across `32` rows × `12` heads; reproduce the two-weight binary16 max-shift witness (`\|Δ\| = 0.00004470`). |
 | Cross-query ambiguity union & hardware A/B/A | Measure real `u = \|⋃_r Ambig_r\| / I` on `16K/64K` contiguous `B_q = 16 / 32` tiles before committing kernel work; verify identical-top-512 full-ambiguity counterexample and independent-batch collapse (`93.06% / 98.96%`). Ship per cell only after strict `0`-bit parity, `0 B` spills, ≥2% full-request quiet A/B/A gain against `llaminar@fc25a11b3`, and short-request guard. |
+
+## Batch 18 / Tracks 56–57 implementation wave
+
+Targets the two highest-leverage live empirical measurements still open after Batch 17 using the upgraded `schema_version = 1.1.0` extractor [`scripts/extract_qfn_activation_profile.py`](../scripts/extract_qfn_activation_profile.py). Run both stdlib verification suites from the repository root, and run the `v1.1.0` extractor on real `StageDumper` dumps before selecting a GPU refinement or `V`-centering kernel. [Track 56 report](qfn_cross_row_ambiguity_and_subtile.md) · [Track 57 report](qfn_value_mean_centering_and_compression.md) · [Qualification thresholds](#ship-hold-or-reject)
+
+```sh
+python3 qfn_cross_row_ambiguity_experiments.py
+python3 qfn_value_mean_centering_experiments.py
+python3 scripts/extract_qfn_activation_profile.py <stage_dump_dir> data/qfn_empirical_activation_profile.json
+```
+
+### Track 56 — Cross-row ambiguity union `u`, sub-tile splitting & sparse active-row Pareto dispatch
+
+Keep the 32-row `Q8 × K8` screen pass intact (`3.71–3.80×` fewer staging barriers) and log one 32-bit ambiguity mask per pool on contiguous `B_q = 32` prefill tiles via `cross_row_ambiguity_union_16k` (`FP32 × K8`, `Q8 × K8`, and `Q8 × K8 + Joint16 ReLU`). Compare **Ship** (whole-tile dense), **Sub-Tile** (`b ∈ {1, 2, 4, 8, 16}`), **Sparse** (compact nonzero words and dispatch only to `m_p` active rows, minimizing both FP32 loads `|U|` and evaluations `H = B·I·a`), and **Reject** using each device's exact `(u, a)` gate against `22.64 ms` MI50 `scorePoolsTiled32` @64K (at `(u, a) = (0.45, 0.12)`: MI50 `1.429×` dense vs `2.703×` sparse; RTX 3090 `1.429×` vs `1.818×`; 7900 XTX `1.398×` both). Require strict `0`-bit selected-ID parity. [Cross-row ambiguity proofs](../MLResearch/QFNCrossRowAmbiguityAndSubTileSchedule.lean)
+
+### Track 57 — Per-owner static & block-64 `V`-mean centering (`v_j - μ_V`)
+
+Run `value_mean_centering_16k` on disjoint real prompts (`A → B` and `B → A`) for both KV owners across `L3/L23/L43` to measure held-out `E(μ_A)` vs `E(0)` (require `2⟨μ_B, μ_A⟩ > ‖μ_A‖₂²` before enabling static centering; fall back to uncentered or block-64 `μ_b` where prompt shift fails). Start qualification with **`FP16 K + static-centered INT8 V`** (`776 B/token/owner`, zero K-logit drift, zero inner-loop FLOPs, one `256`-wide epilogue add `O += μ` after `/ Z` and before the sigmoid gate; 64K MI50 12L QSA ideal ceilings **`1.128×` TP4 / `1.197×` TP1**, rising to `1.293–1.399×` TP4 / `1.489–1.704×` TP1 if combined with quantized `K`). Note that `S_V` and `D_V` are strictly shift-invariant (`0%` change), and `μ` addition is real-exact rather than binary32 bit-identical, so gate on the certified-$\varepsilon$ model panel. [V-mean centering proofs](../MLResearch/QFNValueMeanCenteringAndCompression.lean)
+
+### Pinned parity matrix for Batch 18 live-probe recalibration
+
+| Required case | Fixture and pass condition |
+|---|---|
+| Cross-row ambiguity schedules | Verify `5,184` interval/rank CDF envelopes, the proxy half-width counterexample (`w = 2h`), and all `6,144` seeded `Q8 × K8` enclosures (`70 → 54` union loads, `1,161 → 716` active evaluations under joint-16 intersection); require all seven schedules (`b ∈ {1..32}` + sparse) to emit identical native top-`K` IDs. |
+| `V`-mean centering & shift obstructions | Verify held-out bias-variance (`E(a) = E(m) + ‖m - a‖₂²`), anti-aligned prompt degradation (`+3‖m‖₂²`), `0%` `S_V`/`D_V` shift invariance, zero-mean `H_64 INT4` `4.05818` witness, and both binary32 cancellation witnesses (`6.103515625e-05` vs `0`; `1` vs `1 - 2⁻²⁴`). On live GPU captures, require positive held-out energy reduction per owner and full certified-$\varepsilon$ model gate pass before shipping. |
 
 ## Accuracy and bit-parity matrix
 

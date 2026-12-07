@@ -38,6 +38,34 @@ def apply_rope64(X, positions, sign=1.0):
     return Y
 
 
+def fwht64_blocks(X):
+    """Exact orthonormal Sylvester Hadamard H_64 applied to each 64-wide block along the last axis."""
+    orig_shape = X.shape
+    Y = X.astype(np.float64, copy=True).reshape(-1, 64)
+    h = 1
+    while h < 64:
+        Y = Y.reshape(-1, 64 // (2 * h), 2, h)
+        a = Y[:, :, 0, :].copy()
+        b = Y[:, :, 1, :].copy()
+        Y[:, :, 0, :] = a + b
+        Y[:, :, 1, :] = a - b
+        Y = Y.reshape(-1, 64)
+        h *= 2
+    Y *= (1.0 / 8.0)
+    return Y.reshape(orig_shape)
+
+
+def quantize_sym_blocks(X, qmax, block_size=64, hadamard=False):
+    """Per-block symmetric quantization (optionally under H_64), returning reconstructed FP64 tensor."""
+    W = fwht64_blocks(X) if hadamard else X.astype(np.float64, copy=True)
+    orig_shape = W.shape
+    B = W.reshape(-1, block_size)
+    sc = (np.max(np.abs(B), axis=1, keepdims=True) + 1e-30) / float(qmax)
+    Bq = np.clip(np.rint(B / sc), -qmax, qmax) * sc
+    Wq = Bq.reshape(orig_shape)
+    return fwht64_blocks(Wq) if hadamard else Wq
+
+
 def svd_profile(X, ks, center=True):
     """Return full SVD cumulative variance at requested ks, participation ratio, and spectral entropy rank."""
     A = X.astype(np.float64)
@@ -319,7 +347,151 @@ def profile_indexer(layer, d_idx, N_total):
     def_in4 = float(np.mean(lo_sc4 >= t_H4))
     ambig4 = 1.0 - def_out4 - def_in4
 
-    # Top-512 Jaccard overlap across adjacent prefill queries (rows 15872..16383 -> 512 late prefill rows!)
+    # Track 56 live probe: Cross-row ambiguity union u = |U_r Ambig_r| / I across 128 contiguous late prefill queries
+    Q_amb = Q[16384 - 128 : 16384]  # [128, 4, 128]
+    q_amb_positions = np.arange(16384 - 128, 16384, dtype=np.int64)
+    k_l2_all = np.linalg.norm(K, axis=1)           # [4096]
+    kq_l2_all = np.linalg.norm(k_q, axis=1)        # [4096]
+    k_sc_flat = k_sc[:, 0]                         # [4096]
+
+    # Symmetric INT8 quantization of Q_amb per (row, head)
+    q_absmax = np.max(np.abs(Q_amb), axis=2, keepdims=True) + 1e-30
+    q_sc = q_absmax / 127.0
+    Q_amb_q = np.clip(np.rint(Q_amb / q_sc), -127, 127) * q_sc
+    Q_amb_err = Q_amb - Q_amb_q                    # [128, 4, 128]
+
+    # Precompute exact FP32 reference scores and proxy dots for all 128 rows x 4096 pools
+    exact_dots_all = np.einsum("mhd,id->mhi", Q_amb, K)
+    exact_scores_all = np.maximum(exact_dots_all, 0.0).sum(axis=1) * QSA_SCALE   # [128, 4096]
+    dots_fp32q_k8 = np.einsum("mhd,id->mhi", Q_amb, k_q)                         # [128, 4, 4096]
+    dots_q8_k8 = np.einsum("mhd,id->mhi", Q_amb_q, k_q)                          # [128, 4, 4096]
+
+    # Per-head error radii
+    q_l2_m = np.linalg.norm(Q_amb, axis=2)         # [128, 4]
+    qq_l2_m = np.linalg.norm(Q_amb_q, axis=2)      # [128, 4]
+    qe_l2_m = np.linalg.norm(Q_amb_err, axis=2)    # [128, 4]
+    q_l1_m = np.sum(np.abs(Q_amb), axis=2)         # [128, 4]
+
+    # Mode 1: FP32 Q x INT8 K (per-head)
+    rad_m1 = np.minimum(
+        q_l2_m[:, :, None] * k_err_l2[None, None, :],
+        0.5 * q_l1_m[:, :, None] * k_sc_flat[None, None, :],
+    )
+    lo_m1 = np.maximum(dots_fp32q_k8 - rad_m1, 0.0).sum(axis=1) * QSA_SCALE
+    hi_m1 = np.maximum(dots_fp32q_k8 + rad_m1, 0.0).sum(axis=1) * QSA_SCALE
+
+    # Mode 2: Q8 Q x INT8 K (per-head zero-cross-term bilinear bound)
+    rad_m2 = np.minimum(
+        q_l2_m[:, :, None] * k_err_l2[None, None, :] + qe_l2_m[:, :, None] * kq_l2_all[None, None, :],
+        qq_l2_m[:, :, None] * k_err_l2[None, None, :] + qe_l2_m[:, :, None] * k_l2_all[None, None, :],
+    )
+    rad_m2 = np.minimum(
+        rad_m2,
+        0.5 * q_l1_m[:, :, None] * k_sc_flat[None, None, :] + qe_l2_m[:, :, None] * kq_l2_all[None, None, :],
+    )
+    lo_m2 = np.maximum(dots_q8_k8 - rad_m2, 0.0).sum(axis=1) * QSA_SCALE
+    hi_m2 = np.maximum(dots_q8_k8 + rad_m2, 0.0).sum(axis=1) * QSA_SCALE
+
+    # Mode 3: Q8 Q x INT8 K with Track 50 exact 16-subset joint 4-head ReLU envelope
+    lo_m3 = np.zeros((128, I_16k), dtype=np.float64)
+    hi_m3 = np.zeros((128, I_16k), dtype=np.float64)
+    for mask in range(1, 16):
+        heads = [h for h in range(4) if (mask >> h) & 1]
+        q_s = Q_amb[:, heads, :].sum(axis=1)           # [128, 128]
+        qq_s = Q_amb_q[:, heads, :].sum(axis=1)
+        qe_s = Q_amb_err[:, heads, :].sum(axis=1)
+        dot_s = dots_q8_k8[:, heads, :].sum(axis=1)    # [128, 4096]
+        qs_l2 = np.linalg.norm(q_s, axis=1)            # [128]
+        qqs_l2 = np.linalg.norm(qq_s, axis=1)
+        qes_l2 = np.linalg.norm(qe_s, axis=1)
+        qs_l1 = np.sum(np.abs(q_s), axis=1)
+        r_s = np.minimum(
+            qs_l2[:, None] * k_err_l2[None, :] + qes_l2[:, None] * kq_l2_all[None, :],
+            qqs_l2[:, None] * k_err_l2[None, :] + qes_l2[:, None] * k_l2_all[None, :],
+        )
+        r_s = np.minimum(
+            r_s,
+            0.5 * qs_l1[:, None] * k_sc_flat[None, :] + qes_l2[:, None] * kq_l2_all[None, :],
+        )
+        lo_m3 = np.maximum(lo_m3, (dot_s - r_s) * QSA_SCALE)
+        hi_m3 = np.maximum(hi_m3, (dot_s + r_s) * QSA_SCALE)
+
+    def summarize_cross_row_ambiguity(lo_mat, hi_mat):
+        # Strictly causal pool visibility per row: pools 0 .. (pos + 1)//4 - 1
+        vis_counts = (q_amb_positions + 1) // 4
+        ambig_masks = np.zeros((128, I_16k), dtype=bool)
+        row_def_out, row_def_in, row_ambig, row_hw = [], [], [], []
+        sound_violations = 0
+        for r in range(128):
+            nv = int(vis_counts[r])
+            lo_r = lo_mat[r, :nv]
+            hi_r = hi_mat[r, :nv]
+            ex_r = exact_scores_all[r, :nv]
+            if np.any(ex_r < lo_r - 1e-9) or np.any(ex_r > hi_r + 1e-9):
+                sound_violations += 1
+            tL = float(np.partition(lo_r, nv - 512)[nv - 512])
+            tH = float(np.partition(hi_r, nv - 512)[nv - 512])
+            d_out = hi_r < tL
+            d_in = lo_r > tH
+            amb = ~(d_out | d_in)
+            ambig_masks[r, :nv] = amb
+            row_def_out.append(float(np.mean(d_out)))
+            row_def_in.append(float(np.mean(d_in)))
+            row_ambig.append(float(np.mean(amb)))
+            row_hw.append(float(np.mean(0.5 * (hi_r - lo_r))))
+        by_bq = {}
+        for Bq in (2, 4, 8, 16, 32):
+            u_fracs, active_means, m1_shares, m24_shares, m5p_shares = [], [], [], [], []
+            for start in range(0, 128 - Bq + 1, Bq):
+                nv_max = int(vis_counts[start + Bq - 1])
+                sub = ambig_masks[start : start + Bq, :nv_max]
+                mult = sub.sum(axis=0)
+                u_cnt = int(np.count_nonzero(mult > 0))
+                u_fracs.append(u_cnt / float(nv_max))
+                if u_cnt > 0:
+                    active_means.append(float(mult.sum()) / float(u_cnt))
+                    m1_shares.append(float(np.count_nonzero(mult == 1)) / float(u_cnt))
+                    m24_shares.append(float(np.count_nonzero((mult >= 2) & (mult <= 4))) / float(u_cnt))
+                    m5p_shares.append(float(np.count_nonzero(mult >= 5)) / float(u_cnt))
+                else:
+                    active_means.append(0.0)
+                    m1_shares.append(0.0)
+                    m24_shares.append(0.0)
+                    m5p_shares.append(0.0)
+            u_mean = float(np.mean(u_fracs))
+            a_mean = float(np.mean(row_ambig))
+            by_bq[f"Bq={Bq}"] = {
+                "union_ambig_u_pct": round(100.0 * u_mean, 2),
+                "mean_row_ambig_a_pct": round(100.0 * a_mean, 2),
+                "mean_active_rows_per_union_pool": round(float(np.mean(active_means)), 3),
+                "multiplicity_share_pct": {
+                    "m_eq_1": round(100.0 * float(np.mean(m1_shares)), 2),
+                    "m_2_to_4": round(100.0 * float(np.mean(m24_shares)), 2),
+                    "m_ge_5": round(100.0 * float(np.mean(m5p_shares)), 2),
+                },
+                "eff_bytes_per_pool_packed134": round(134.0 + 512.0 * u_mean, 2),
+                "eff_bytes_per_pool_aligned136": round(136.0 + 512.0 * u_mean, 2),
+                "hbm_ratio_vs_fp32_aligned136": round(512.0 / (136.0 + 512.0 * u_mean), 3),
+                "beats_aligned136_hbm_cutoff_73_44pct": bool(u_mean < 47.0 / 64.0),
+                "dense_to_sparse_refine_compute_ratio": round(u_mean / (a_mean + 1e-30), 3),
+            }
+        return {
+            "soundness_violations": int(sound_violations),
+            "mean_row_def_out_pct": round(100.0 * float(np.mean(row_def_out)), 2),
+            "mean_row_def_in_pct": round(100.0 * float(np.mean(row_def_in)), 2),
+            "mean_row_ambig_pct": round(100.0 * float(np.mean(row_ambig)), 2),
+            "mean_band_halfwidth": round(float(np.mean(row_hw)), 5),
+            "by_tile_size": by_bq,
+        }
+
+    cross_row_ambig = {
+        "n_contiguous_rows": 128,
+        "fp32_q_int8_k_per_head": summarize_cross_row_ambiguity(lo_m1, hi_m1),
+        "q8_q_int8_k_per_head": summarize_cross_row_ambiguity(lo_m2, hi_m2),
+        "q8_q_int8_k_joint16_relu": summarize_cross_row_ambiguity(lo_m3, hi_m3),
+    }
+
+    # Top-512 Jaccard overlap across adjacent prefill queries (rows 16256..16383 -> 128 late prefill rows!)
     late_sel = sel_full[16384 - 128 : 16384]  # [128, 2051]
     pool_sets = [set(int(x) // 4 for x in row[:2048:4]) for row in late_sel]
     jacc = {}
@@ -405,6 +577,7 @@ def profile_indexer(layer, d_idx, N_total):
             "pairwise_by_lag": jacc,
             "contiguous_window_union": window_union,
         },
+        "cross_row_ambiguity_union_16k": cross_row_ambig,
     }
 
 
@@ -571,6 +744,92 @@ def profile_main_attention(layer, d_att, d_kv, d_idx, N_total):
             },
         }
 
+    # Track 57 live probe: Per-head V-mean centering (v_j - mu_V) & real-QFN main-V compression
+    V_cal = V0[: N // 2]                           # [8192, 256] calibration prefix
+    V_eval = V0[N // 2 :]                          # [8192, 256] held-out evaluation suffix
+    mu_cal = V_cal.mean(axis=0, keepdims=True)     # [1, 256]
+    mu_eval = V_eval.mean(axis=0, keepdims=True)   # [1, 256]
+    V_blk_means = V0.reshape(N // 64, 64, 256).mean(axis=1, keepdims=True)  # [256, 1, 256]
+    V_blk_centered = (V0.reshape(N // 64, 64, 256) - V_blk_means).reshape(N, 256)
+    V_blk_means_rep = np.repeat(V_blk_means[:, 0, :], 64, axis=0)
+
+    eval_sq_mean = float(np.mean(np.sum(V_eval ** 2, axis=1)))
+    mu_eval_sq = float(np.sum(mu_eval ** 2))
+    shift_sq = float(np.sum((mu_eval - mu_cal) ** 2))
+    eval_cal_c = V_eval - mu_cal
+    eval_opt_c = V_eval - mu_eval
+    eval_blk_c = V_blk_centered[N // 2 :]
+
+    v_linf_eval = np.max(np.abs(V_eval), axis=1) + 1e-30
+    S_V_raw_max = float(np.max(V_eval.max(axis=0) - V_eval.min(axis=0)))
+    S_V_cal_max = float(np.max(eval_cal_c.max(axis=0) - eval_cal_c.min(axis=0)))
+
+    # Reconstruct candidate quantized V tensors (exact K held in FP64 to isolate V quantization error!)
+    V_codecs = {
+        "int8_k64_uncentered": quantize_sym_blocks(V0, 127, block_size=64, hadamard=False),
+        "int8_k64_static_cal_centered": quantize_sym_blocks(V0 - mu_cal, 127, block_size=64, hadamard=False) + mu_cal,
+        "int8_k64_block64_centered": quantize_sym_blocks(V_blk_centered, 127, block_size=64, hadamard=False) + V_blk_means_rep,
+        "int4_k64_uncentered": quantize_sym_blocks(V0, 7, block_size=64, hadamard=False),
+        "int4_k64_static_cal_centered": quantize_sym_blocks(V0 - mu_cal, 7, block_size=64, hadamard=False) + mu_cal,
+        "h64_int4_uncentered": quantize_sym_blocks(V0, 7, block_size=64, hadamard=True),
+        "h64_int4_static_cal_centered": quantize_sym_blocks(V0 - mu_cal, 7, block_size=64, hadamard=True) + mu_cal,
+        "h64_int4_block64_centered": quantize_sym_blocks(V_blk_centered, 7, block_size=64, hadamard=True) + V_blk_means_rep,
+    }
+
+    # Evaluate exact softmax output error on 24 late 16K queries (both QSA-2048 selected and full-16K prefix)
+    v_eval_rows = np.arange(N - 24, N)
+    codec_errs = {
+        cname: {"qsa2048_max_abs": [], "qsa2048_rmse": [], "qsa2048_rel_l2": [],
+                "full16k_max_abs": [], "full16k_rmse": [], "full16k_rel_l2": []}
+        for cname in V_codecs
+    }
+    for pos in v_eval_rows:
+        u = U0[pos]                # [12, 256]
+        kv = K0[: pos + 1]
+        L = u @ kv.T               # [12, pos+1]
+        w_full = np.exp(L - L.max(axis=1, keepdims=True))
+        p_full = w_full / w_full.sum(axis=1, keepdims=True)
+        y_full_ref = p_full @ V0[: pos + 1]   # [12, 256]
+
+        sel_ids = sel_all[pos][:2048]
+        L_sel = L[:, sel_ids]
+        w_sel = np.exp(L_sel - L_sel.max(axis=1, keepdims=True))
+        p_sel = w_sel / w_sel.sum(axis=1, keepdims=True)
+        y_sel_ref = p_sel @ V0[sel_ids]       # [12, 256]
+
+        for cname, Vq in V_codecs.items():
+            d_sel = (p_sel @ Vq[sel_ids]) - y_sel_ref
+            codec_errs[cname]["qsa2048_max_abs"].append(float(np.max(np.abs(d_sel))))
+            codec_errs[cname]["qsa2048_rmse"].append(float(np.sqrt(np.mean(d_sel ** 2))))
+            codec_errs[cname]["qsa2048_rel_l2"].append(float(np.linalg.norm(d_sel) / (np.linalg.norm(y_sel_ref) + 1e-30)))
+            d_full = (p_full @ Vq[: pos + 1]) - y_full_ref
+            codec_errs[cname]["full16k_max_abs"].append(float(np.max(np.abs(d_full))))
+            codec_errs[cname]["full16k_rmse"].append(float(np.sqrt(np.mean(d_full ** 2))))
+            codec_errs[cname]["full16k_rel_l2"].append(float(np.linalg.norm(d_full) / (np.linalg.norm(y_full_ref) + 1e-30)))
+
+    value_mean_centering = {
+        "calibration_prefix_tokens": int(N // 2),
+        "heldout_eval_tokens": int(N // 2),
+        "eval_mean_energy_share_pct": round(100.0 * mu_eval_sq / (eval_sq_mean + 1e-30), 3),
+        "calibration_shift_l2_ratio": round(math.sqrt(shift_sq / (mu_eval_sq + 1e-30)), 4),
+        "calibration_strict_benefit": bool(shift_sq < mu_eval_sq),
+        "v_rms_l2_ratio_vs_uncentered": {
+            "static_cal_centered": round(math.sqrt(float(np.mean(np.sum(eval_cal_c ** 2, axis=1))) / (eval_sq_mean + 1e-30)), 4),
+            "oracle_eval_centered": round(math.sqrt(float(np.mean(np.sum(eval_opt_c ** 2, axis=1))) / (eval_sq_mean + 1e-30)), 4),
+            "block64_centered": round(math.sqrt(float(np.mean(np.sum(eval_blk_c ** 2, axis=1))) / (eval_sq_mean + 1e-30)), 4),
+        },
+        "per_token_linf_scale_p50_ratio_vs_uncentered": {
+            "static_cal_centered": round(float(np.median(np.max(np.abs(eval_cal_c), axis=1) / v_linf_eval)), 4),
+            "oracle_eval_centered": round(float(np.median(np.max(np.abs(eval_opt_c), axis=1) / v_linf_eval)), 4),
+            "block64_centered": round(float(np.median(np.max(np.abs(eval_blk_c), axis=1) / v_linf_eval)), 4),
+        },
+        "S_V_shift_invariance_max_abs_diff": round(abs(S_V_cal_max - S_V_raw_max), 12),
+        "attention_output_error_16k": {
+            cname: {k: round(float(np.mean(v)), 6) for k, v in errs.items()}
+            for cname, errs in codec_errs.items()
+        },
+    }
+
     return {
         "norms_and_value_spread_16k": {
             "Q_L2": pcts(q_l2),
@@ -606,6 +865,7 @@ def profile_main_attention(layer, d_att, d_kv, d_idx, N_total):
             "4k": eval_attention_horizon(4096, n_rows=24),
             "16k": eval_attention_horizon(16384, n_rows=24),
         },
+        "value_mean_centering_16k": value_mean_centering,
     }
 
 
@@ -618,7 +878,7 @@ def main():
     N_total = int(N_total)
 
     profile = {
-        "schema_version": "1.0.0",
+        "schema_version": "1.1.0",
         "model": {
             "name": "Qwen3.8-Flash-Next-UD-Q4_K_XL",
             "architecture": "qwen4exp",
@@ -681,7 +941,24 @@ def main():
               ix["adjacent_query_top512_overlap_16k"]["pairwise_by_lag"]["4"]["overlap_frac_mean"],
               ix["adjacent_query_top512_overlap_16k"]["pairwise_by_lag"]["16"]["overlap_frac_mean"],
               "union M=8,16,32:", ix["adjacent_query_top512_overlap_16k"]["contiguous_window_union"])
+        cra = ix["cross_row_ambiguity_union_16k"]
+        print("INDEXER Cross-Row Ambiguity Union Bq=16/32 (u%):",
+              "FP32xK8=", cra["fp32_q_int8_k_per_head"]["by_tile_size"]["Bq=16"]["union_ambig_u_pct"],
+              "/", cra["fp32_q_int8_k_per_head"]["by_tile_size"]["Bq=32"]["union_ambig_u_pct"],
+              "| Q8xK8=", cra["q8_q_int8_k_per_head"]["by_tile_size"]["Bq=16"]["union_ambig_u_pct"],
+              "/", cra["q8_q_int8_k_per_head"]["by_tile_size"]["Bq=32"]["union_ambig_u_pct"],
+              "| Q8xK8+Joint16=", cra["q8_q_int8_k_joint16_relu"]["by_tile_size"]["Bq=16"]["union_ambig_u_pct"],
+              "/", cra["q8_q_int8_k_joint16_relu"]["by_tile_size"]["Bq=32"]["union_ambig_u_pct"])
         h16 = ma["horizons"]["16k"]
+        vmc = ma["value_mean_centering_16k"]
+        print("MAIN V-Mean Centering: mean_energy_share=", vmc["eval_mean_energy_share_pct"], "%",
+              "cal_shift_ratio=", vmc["calibration_shift_l2_ratio"],
+              "rms_ratio(cal/blk64)=", vmc["v_rms_l2_ratio_vs_uncentered"]["static_cal_centered"],
+              "/", vmc["v_rms_l2_ratio_vs_uncentered"]["block64_centered"],
+              "H64-INT4 QSA2048 relL2(raw/cal/blk64)=",
+              vmc["attention_output_error_16k"]["h64_int4_uncentered"]["qsa2048_rel_l2"],
+              "/", vmc["attention_output_error_16k"]["h64_int4_static_cal_centered"]["qsa2048_rel_l2"],
+              "/", vmc["attention_output_error_16k"]["h64_int4_block64_centered"]["qsa2048_rel_l2"])
         print("MAIN SVD PR eff_rank: K_post=", ma["svd_structure"]["K_global_post_rope"]["effective_rank_participation_ratio"],
               "K_pre=", ma["svd_structure"]["K_global_pre_rope"]["effective_rank_participation_ratio"],
               "V=", ma["svd_structure"]["V_global"]["effective_rank_participation_ratio"],
