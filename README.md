@@ -1,5 +1,11 @@
 # Machine Learning Research in Lean 4
 
+[![Lean CI](https://github.com/Llaminar/ml-research/actions/workflows/lean.yml/badge.svg?branch=main)](https://github.com/Llaminar/ml-research/actions/workflows/lean.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Lean 4](https://img.shields.io/badge/Lean-v4.34.1-6f42c1.svg)](lean-toolchain)
+[![MLAudit: trustLevel=0 · 0 sorry](https://img.shields.io/badge/MLAudit-trustLevel%3D0_%C2%B7_0_sorry-brightgreen.svg)](scripts/Audit.lean)
+[![Verified: 62 modules · 1,683 theorems](https://img.shields.io/badge/Verified-62_modules_%C2%B7_1%2C683_theorems-0e8a16.svg)](#research-tracks--module-map-62-modules-1683-public-theorems)
+
 Formally verified inference optimizations for **Qwen3.8-Flash-Next (QFN)** and related architectures. The proofs cover sparse and latent attention, Gated DeltaNet, MoE and HyperConnections, weight and KV-cache compression, visual token reuse, parallel decoding, kernel scheduling, and distributed serving. The implementation audits target `qfn-megakernels` at `b175b9e5`. [Pinned Llaminar revision](https://github.com/llaminar/llaminar/tree/b175b9e5d2b7643b18d6664db358e2bd9be90da0)
 
 **`62` Lean 4 modules · `1,683` public theorems · `14,158` declarations verified by MLAudit at `trustLevel = 0` · `20` deterministic stdlib-only Python 3.10+ verification suites · [Apache 2.0 License](LICENSE).** The audit checks for zero `sorry` and standard axioms only.
@@ -500,4 +506,4 @@ Pinned revisions: [lean-toolchain](lean-toolchain) · [lake-manifest.json](lake-
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](LICENSE).
+Copyright (c) 2026 David Sanftenberg. Licensed under the [Apache License, Version 2.0](LICENSE).

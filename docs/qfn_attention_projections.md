@@ -244,98 +244,98 @@ The three modules contain **28 + 26 + 28 = 82 public theorems**. Each row links 
 
 | Public theorem | Category | Verified statement |
 |---|---|---|
-| [factor_break_even](../MLResearch/ProjectionAlgebraAndGauges.lean#L29) | Effectiveness / Dominance | Dense factors cost fewer MACs precisely below $mn/(m+n)$, for $m+n>0$. |
-| [factor_flops_and_bytes](../MLResearch/ProjectionAlgebraAndGauges.lean#L35) | Effectiveness / Dominance | A positive batch multiplier and a common positive byte width preserve the strict arithmetic and payload comparisons. |
-| [intermediate_spill_break_even](../MLResearch/ProjectionAlgebraAndGauges.lean#L44) | Effectiveness / Dominance | Writing and rereading the intermediate gives the byte cutoff $s_wmn/[s_w(m+n)+2s_aB]$. |
-| [qfn_qo_rank_cutoff](../MLResearch/ProjectionAlgebraAndGauges.lean#L55) | Effectiveness / Dominance | Width 1,807 saves 1,024 BF16 bytes for Q or O. Width 1,808 costs more than dense. |
-| [shared_fanout_rank_cutoffs](../MLResearch/ProjectionAlgebraAndGauges.lean#L61) | Effectiveness / Dominance | The largest strictly saving widths are 2,163 for QSA, 2,215 for GDN and 2,457 for standard GQA QKV. |
-| [stacked_rank_is_minimum_width](../MLResearch/ProjectionAlgebraAndGauges.lean#L71) | Accuracy / Soundness | A row-space basis realizes the stacked matrix rank as factor width. Every exact factorization needs at least that width. |
-| [qfn_output_nullity](../MLResearch/ProjectionAlgebraAndGauges.lean#L87) | Accuracy / Soundness | The $2560\times6144$ output map has kernel dimension at least 3,584, with equality at rank 2,560. |
-| [nullity_without_coordinate_axes](../MLResearch/ProjectionAlgebraAndGauges.lean#L99) | Counterexample / Barrier | The sum of three coordinates has a two-dimensional kernel containing no standard coordinate axis. |
-| [value_gauge_invariance](../MLResearch/ProjectionAlgebraAndGauges.lean#L126) | Accuracy / Soundness | An invertible shared value basis and its inverse preserve a weighted readout, including a per-head scalar multiplier. |
-| [diagonal_gate_centralizer](../MLResearch/ProjectionAlgebraAndGauges.lean#L139) | Accuracy / Soundness | Commutation with every member of a pair-separating diagonal gate family is equivalent to diagonal support. |
-| [monomial_gate_transport](../MLResearch/ProjectionAlgebraAndGauges.lean#L161) | Accuracy / Soundness | A scaled coordinate permutation transports diagonal gates by relabeling their coordinates. |
-| [diagonal_gate_normalizer](../MLResearch/ProjectionAlgebraAndGauges.lean#L173) | Accuracy / Soundness | An invertible map that transports the entire diagonal gate family is exactly a permutation with nonzero coordinate scales. |
-| [hadamard_two_gate_obstruction](../MLResearch/ProjectionAlgebraAndGauges.lean#L217) | Counterexample / Barrier | Even freely choosing two replacement gates cannot transport the witness diagonal gate through an order-two Hadamard. |
-| [nope_gain_fold](../MLResearch/ProjectionAlgebraAndGauges.lean#L229) | Accuracy / Soundness | NoPE Q/K gain products can move to Q, saving 192 multiplies per new KV head and 384 across its two owners. |
-| [rope_gain_commutator](../MLResearch/ProjectionAlgebraAndGauges.lean#L244) | Accuracy / Soundness | The two-dimensional commutator has off-diagonal entries $(a-b)\sin\theta$. |
-| [rope_gain_commutes_iff](../MLResearch/ProjectionAlgebraAndGauges.lean#L251) | Counterexample / Barrier | For $\sin\theta\ne0$, a diagonal pair commutes with the rotation if and only if its two gains coincide. |
-| [rms_divisor_transport](../MLResearch/ProjectionAlgebraAndGauges.lean#L268) | Accuracy / Soundness | Dividing by $r>0$ before RMSNorm with stabilizer $e$ transports the stabilizer to $r^2e$. |
-| [rms_divisor_cancel](../MLResearch/ProjectionAlgebraAndGauges.lean#L280) | Accuracy / Soundness | At zero stabilizer a positive divisor cancels. |
-| [rms_positive_epsilon_witness](../MLResearch/ProjectionAlgebraAndGauges.lean#L286) | Counterexample / Barrier | Unit input and stabilizer, with divisor two, give unequal normalized scalars. |
-| [rms_epsilon_drift](../MLResearch/ProjectionAlgebraAndGauges.lean#L297) | Accuracy / Soundness | The learned-gain Euclidean difference has the rationalized two-root formula and a bound using the smaller radicand. |
-| [rms_radial_invariance](../MLResearch/ProjectionAlgebraAndGauges.lean#L341) | Accuracy / Soundness | Zero-stabilizer normalization is invariant to positive radial rescaling. |
-| [rms_finite_perturbation](../MLResearch/ProjectionAlgebraAndGauges.lean#L355) | Accuracy / Soundness | For an orthogonal perturbation $t$ and $q'=a q+t$, the finite coordinate difference and its squared Euclidean norm are exact. |
-| [qsa_prepool_linearity](../MLResearch/ProjectionAlgebraAndGauges.lean#L401) | Accuracy / Soundness | A linear index projection commutes with a four-row mean. Three saved $128\times2560$ products cost 1,966,080 ops. |
-| [final_layer_causal_noninterference](../MLResearch/ProjectionAlgebraAndGauges.lean#L420) | Accuracy / Soundness | A fixed cache and fixed last-row query, gate and output map suffice for the same terminal result. The three unused projections cost $144/157$ of the all-live row. |
-| [mtp_shared_embedding_prefix](../MLResearch/ProjectionAlgebraAndGauges.lean#L434) | Accuracy / Soundness | The concatenated four-branch FC shares the embedding product, saving $3\times2\times2560^2$ ops. |
-| [zero_k32_block_savings](../MLResearch/ProjectionAlgebraAndGauges.lean#L450) | Effectiveness / Dominance | A zero input block contributes zero. The output and correction ledgers give 163,840 and 655,360 ops respectively. |
-| [shared_rope_trig_savings](../MLResearch/ProjectionAlgebraAndGauges.lean#L460) | Effectiveness / Dominance | A 32-angle table supplies both rotary halves to every head at that position. At 24 heads it saves 1,504 evaluations of the sine/cosine pair. |
-| [bounded_scale_k32_zero_codes](../MLResearch/ProjectionAlgebraAndGauges.lean#L486) | Accuracy / Soundness | At scale at least $2^{-24}$, post-gate magnitude at most $2^{-25}$ gives nearest/even code zero, including the midpoint. |
+| [factor_break_even](../MLResearch/ProjectionAlgebraAndGauges.lean#L36) | Effectiveness / Dominance | Dense factors cost fewer MACs precisely below $mn/(m+n)$, for $m+n>0$. |
+| [factor_flops_and_bytes](../MLResearch/ProjectionAlgebraAndGauges.lean#L42) | Effectiveness / Dominance | A positive batch multiplier and a common positive byte width preserve the strict arithmetic and payload comparisons. |
+| [intermediate_spill_break_even](../MLResearch/ProjectionAlgebraAndGauges.lean#L51) | Effectiveness / Dominance | Writing and rereading the intermediate gives the byte cutoff $s_wmn/[s_w(m+n)+2s_aB]$. |
+| [qfn_qo_rank_cutoff](../MLResearch/ProjectionAlgebraAndGauges.lean#L62) | Effectiveness / Dominance | Width 1,807 saves 1,024 BF16 bytes for Q or O. Width 1,808 costs more than dense. |
+| [shared_fanout_rank_cutoffs](../MLResearch/ProjectionAlgebraAndGauges.lean#L68) | Effectiveness / Dominance | The largest strictly saving widths are 2,163 for QSA, 2,215 for GDN and 2,457 for standard GQA QKV. |
+| [stacked_rank_is_minimum_width](../MLResearch/ProjectionAlgebraAndGauges.lean#L78) | Accuracy / Soundness | A row-space basis realizes the stacked matrix rank as factor width. Every exact factorization needs at least that width. |
+| [qfn_output_nullity](../MLResearch/ProjectionAlgebraAndGauges.lean#L94) | Accuracy / Soundness | The $2560\times6144$ output map has kernel dimension at least 3,584, with equality at rank 2,560. |
+| [nullity_without_coordinate_axes](../MLResearch/ProjectionAlgebraAndGauges.lean#L106) | Counterexample / Barrier | The sum of three coordinates has a two-dimensional kernel containing no standard coordinate axis. |
+| [value_gauge_invariance](../MLResearch/ProjectionAlgebraAndGauges.lean#L133) | Accuracy / Soundness | An invertible shared value basis and its inverse preserve a weighted readout, including a per-head scalar multiplier. |
+| [diagonal_gate_centralizer](../MLResearch/ProjectionAlgebraAndGauges.lean#L146) | Accuracy / Soundness | Commutation with every member of a pair-separating diagonal gate family is equivalent to diagonal support. |
+| [monomial_gate_transport](../MLResearch/ProjectionAlgebraAndGauges.lean#L168) | Accuracy / Soundness | A scaled coordinate permutation transports diagonal gates by relabeling their coordinates. |
+| [diagonal_gate_normalizer](../MLResearch/ProjectionAlgebraAndGauges.lean#L180) | Accuracy / Soundness | An invertible map that transports the entire diagonal gate family is exactly a permutation with nonzero coordinate scales. |
+| [hadamard_two_gate_obstruction](../MLResearch/ProjectionAlgebraAndGauges.lean#L224) | Counterexample / Barrier | Even freely choosing two replacement gates cannot transport the witness diagonal gate through an order-two Hadamard. |
+| [nope_gain_fold](../MLResearch/ProjectionAlgebraAndGauges.lean#L236) | Accuracy / Soundness | NoPE Q/K gain products can move to Q, saving 192 multiplies per new KV head and 384 across its two owners. |
+| [rope_gain_commutator](../MLResearch/ProjectionAlgebraAndGauges.lean#L251) | Accuracy / Soundness | The two-dimensional commutator has off-diagonal entries $(a-b)\sin\theta$. |
+| [rope_gain_commutes_iff](../MLResearch/ProjectionAlgebraAndGauges.lean#L258) | Counterexample / Barrier | For $\sin\theta\ne0$, a diagonal pair commutes with the rotation if and only if its two gains coincide. |
+| [rms_divisor_transport](../MLResearch/ProjectionAlgebraAndGauges.lean#L275) | Accuracy / Soundness | Dividing by $r>0$ before RMSNorm with stabilizer $e$ transports the stabilizer to $r^2e$. |
+| [rms_divisor_cancel](../MLResearch/ProjectionAlgebraAndGauges.lean#L287) | Accuracy / Soundness | At zero stabilizer a positive divisor cancels. |
+| [rms_positive_epsilon_witness](../MLResearch/ProjectionAlgebraAndGauges.lean#L293) | Counterexample / Barrier | Unit input and stabilizer, with divisor two, give unequal normalized scalars. |
+| [rms_epsilon_drift](../MLResearch/ProjectionAlgebraAndGauges.lean#L304) | Accuracy / Soundness | The learned-gain Euclidean difference has the rationalized two-root formula and a bound using the smaller radicand. |
+| [rms_radial_invariance](../MLResearch/ProjectionAlgebraAndGauges.lean#L348) | Accuracy / Soundness | Zero-stabilizer normalization is invariant to positive radial rescaling. |
+| [rms_finite_perturbation](../MLResearch/ProjectionAlgebraAndGauges.lean#L362) | Accuracy / Soundness | For an orthogonal perturbation $t$ and $q'=a q+t$, the finite coordinate difference and its squared Euclidean norm are exact. |
+| [qsa_prepool_linearity](../MLResearch/ProjectionAlgebraAndGauges.lean#L408) | Accuracy / Soundness | A linear index projection commutes with a four-row mean. Three saved $128\times2560$ products cost 1,966,080 ops. |
+| [final_layer_causal_noninterference](../MLResearch/ProjectionAlgebraAndGauges.lean#L427) | Accuracy / Soundness | A fixed cache and fixed last-row query, gate and output map suffice for the same terminal result. The three unused projections cost $144/157$ of the all-live row. |
+| [mtp_shared_embedding_prefix](../MLResearch/ProjectionAlgebraAndGauges.lean#L441) | Accuracy / Soundness | The concatenated four-branch FC shares the embedding product, saving $3\times2\times2560^2$ ops. |
+| [zero_k32_block_savings](../MLResearch/ProjectionAlgebraAndGauges.lean#L457) | Effectiveness / Dominance | A zero input block contributes zero. The output and correction ledgers give 163,840 and 655,360 ops respectively. |
+| [shared_rope_trig_savings](../MLResearch/ProjectionAlgebraAndGauges.lean#L467) | Effectiveness / Dominance | A 32-angle table supplies both rotary halves to every head at that position. At 24 heads it saves 1,504 evaluations of the sine/cosine pair. |
+| [bounded_scale_k32_zero_codes](../MLResearch/ProjectionAlgebraAndGauges.lean#L493) | Accuracy / Soundness | At scale at least $2^{-24}$, post-gate magnitude at most $2^{-25}$ gives nearest/even code zero, including the midpoint. |
 
 ### ProjectionGateAndRecurrenceCerts (26)
 
 | Public theorem | Category | Verified statement |
 |---|---|---|
-| [attention_convex_hull_box](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L32) | Accuracy / Soundness | Any convex attention mean on the finite visible set satisfies the supplied coordinate value envelope. |
-| [channel_omission_le](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L44) | Accuracy / Soundness | Deleting one coordinate changes an output row by at most its weight, gate and value radii multiplied together. |
-| [head_box_le](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L52) | Accuracy / Soundness | The rowwise sum of absolute weights times coordinate gate and value radii encloses a whole head. |
-| [head_box_attained](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L61) | Effectiveness / Dominance | A choice of corner signs attains the row bound over its coordinate box. |
-| [head_box_offline_le](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L78) | Accuracy / Soundness | The offline row absolute sum times the largest gate/value radius product bounds the head charge. |
-| [sigmoid_strict_mono](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L90) | Accuracy / Soundness | The exact real sigmoid is strictly increasing. |
-| [sigmoid_le_iff_log_odds](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L104) | Accuracy / Soundness | A real sigmoid lies below or at an interior threshold exactly when its logit is below or at the corresponding log odds. |
-| [sigmoid_bf16_unit_iff](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L111) | Accuracy / Soundness | Crossing the BF16 unit-cell lower midpoint is equivalent to $z\ge\log511$. |
-| [sigmoid_bf16_zero_iff](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L117) | Accuracy / Soundness | At gradual underflow the zero midpoint condition is equivalent to $z\le-\log(2^{134}-1)$. |
-| [sigmoid_neg_eight_above_zero_midpoint](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L123) | Counterexample / Barrier | The sigmoid of $-8$ strictly exceeds the BF16 zero midpoint. |
-| [sigmoid_coarse_interval](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L135) | Accuracy / Soundness | A certified absolute dot error encloses the gate between the sigmoids of the two coarse endpoints. |
-| [residual_cell_absorption](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L143) | Accuracy / Soundness | A perturbation strictly inside the retained residual sum's cell margin preserves its encoded value. |
-| [bf16_binade_boundary_refutation](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L153) | Counterexample / Barrier | At one, a negative change smaller than half the upward ULP rounds to $255/256$ on the lower grid. |
-| [rmsnorm_sphere](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L169) | Accuracy / Soundness | A defined RMS-normalized vector has the stated energy formula and squared norm at most the head width. |
-| [rmsnorm_coordinate_le](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L185) | Accuracy / Soundness | Each gain-weighted coordinate is bounded by $\sqrt d$ times its absolute gain. |
-| [rmsnorm_head_le](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L197) | Accuracy / Soundness | A gated output row is bounded by $\sqrt d$ times its effective weight-row Euclidean norm. |
-| [rmsnorm_head_attained](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L208) | Effectiveness / Dominance | At zero stabilizer a readout aligned with a nonzero effective row attains the sphere bound. |
-| [rmsnorm_head_factorized_le](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L222) | Accuracy / Soundness | Factor the largest gate magnitude outside a precomputed gain-weighted row norm. |
-| [witness_decay_strict](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L276) | Counterexample / Barrier | All decays after the first token in the state-write witness lie strictly between zero and one. |
-| [written_state_telescopes](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L283) | Counterexample / Barrier | After the first write the exact state is $M(n+1)/(2n)$ for $n\ge1$. |
-| [closed_gate_permanent_state_error](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L295) | Counterexample / Barrier | Closing the first SiLU gate and deleting its write leaves a discrepancy of at least $M/2$ at every later step. |
-| [pure_readout_state_invariance](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L322) | Accuracy / Soundness | Identical initial state, input and transition give identical state after every step for any two readout schedules. |
-| [causal_conv_lag_one_witness](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L336) | Counterexample / Barrier | A unit lag-one convolution tap transfers the deleted raw query into a difference of two at the next position. |
-| [sorted_prefix_minimizes_sum](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L357) | Effectiveness / Dominance | The cheapest sorted prefix minimizes the sum over all subsets of a fixed cardinality. |
-| [fractional_ratio_exchange](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L368) | Effectiveness / Dominance | A feasible fractional budget transfer to a better ratio preserves capacity and improves benefit under strict inequality. |
-| [indivisible_ratio_greedy_counterexample](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L403) | Counterexample / Barrier | The concrete indivisible instance earns 160 with ratio-greedy and has optimum 220. |
+| [attention_convex_hull_box](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L39) | Accuracy / Soundness | Any convex attention mean on the finite visible set satisfies the supplied coordinate value envelope. |
+| [channel_omission_le](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L51) | Accuracy / Soundness | Deleting one coordinate changes an output row by at most its weight, gate and value radii multiplied together. |
+| [head_box_le](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L59) | Accuracy / Soundness | The rowwise sum of absolute weights times coordinate gate and value radii encloses a whole head. |
+| [head_box_attained](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L68) | Effectiveness / Dominance | A choice of corner signs attains the row bound over its coordinate box. |
+| [head_box_offline_le](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L85) | Accuracy / Soundness | The offline row absolute sum times the largest gate/value radius product bounds the head charge. |
+| [sigmoid_strict_mono](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L97) | Accuracy / Soundness | The exact real sigmoid is strictly increasing. |
+| [sigmoid_le_iff_log_odds](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L111) | Accuracy / Soundness | A real sigmoid lies below or at an interior threshold exactly when its logit is below or at the corresponding log odds. |
+| [sigmoid_bf16_unit_iff](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L118) | Accuracy / Soundness | Crossing the BF16 unit-cell lower midpoint is equivalent to $z\ge\log511$. |
+| [sigmoid_bf16_zero_iff](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L124) | Accuracy / Soundness | At gradual underflow the zero midpoint condition is equivalent to $z\le-\log(2^{134}-1)$. |
+| [sigmoid_neg_eight_above_zero_midpoint](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L130) | Counterexample / Barrier | The sigmoid of $-8$ strictly exceeds the BF16 zero midpoint. |
+| [sigmoid_coarse_interval](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L142) | Accuracy / Soundness | A certified absolute dot error encloses the gate between the sigmoids of the two coarse endpoints. |
+| [residual_cell_absorption](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L150) | Accuracy / Soundness | A perturbation strictly inside the retained residual sum's cell margin preserves its encoded value. |
+| [bf16_binade_boundary_refutation](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L160) | Counterexample / Barrier | At one, a negative change smaller than half the upward ULP rounds to $255/256$ on the lower grid. |
+| [rmsnorm_sphere](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L176) | Accuracy / Soundness | A defined RMS-normalized vector has the stated energy formula and squared norm at most the head width. |
+| [rmsnorm_coordinate_le](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L192) | Accuracy / Soundness | Each gain-weighted coordinate is bounded by $\sqrt d$ times its absolute gain. |
+| [rmsnorm_head_le](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L204) | Accuracy / Soundness | A gated output row is bounded by $\sqrt d$ times its effective weight-row Euclidean norm. |
+| [rmsnorm_head_attained](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L215) | Effectiveness / Dominance | At zero stabilizer a readout aligned with a nonzero effective row attains the sphere bound. |
+| [rmsnorm_head_factorized_le](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L229) | Accuracy / Soundness | Factor the largest gate magnitude outside a precomputed gain-weighted row norm. |
+| [witness_decay_strict](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L283) | Counterexample / Barrier | All decays after the first token in the state-write witness lie strictly between zero and one. |
+| [written_state_telescopes](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L290) | Counterexample / Barrier | After the first write the exact state is $M(n+1)/(2n)$ for $n\ge1$. |
+| [closed_gate_permanent_state_error](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L302) | Counterexample / Barrier | Closing the first SiLU gate and deleting its write leaves a discrepancy of at least $M/2$ at every later step. |
+| [pure_readout_state_invariance](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L329) | Accuracy / Soundness | Identical initial state, input and transition give identical state after every step for any two readout schedules. |
+| [causal_conv_lag_one_witness](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L343) | Counterexample / Barrier | A unit lag-one convolution tap transfers the deleted raw query into a difference of two at the next position. |
+| [sorted_prefix_minimizes_sum](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L364) | Effectiveness / Dominance | The cheapest sorted prefix minimizes the sum over all subsets of a fixed cardinality. |
+| [fractional_ratio_exchange](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L375) | Effectiveness / Dominance | A feasible fractional budget transfer to a better ratio preserves capacity and improves benefit under strict inequality. |
+| [indivisible_ratio_greedy_counterexample](../MLResearch/ProjectionGateAndRecurrenceCerts.lean#L410) | Counterexample / Barrier | The concrete indivisible instance earns 160 with ratio-greedy and has optimum 220. |
 
 ### ProjectionSubspaceBilinearAndMargin (28)
 
 | Public theorem | Category | Verified statement |
 |---|---|---|
-| [prefill_row_certificate](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L29) | Accuracy / Soundness | Linear projection error is bounded by a valid residual-image cap. Promoting the original row gives zero error. |
-| [priced_mgs_break_even](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L47) | Effectiveness / Dominance | The normalized FLOP inequality includes pivoted modified Gram–Schmidt, all promoted rows and reconstruction of the accepted rows. |
-| [prefill_flop_speedups](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L54) | Effectiveness / Dominance | At $B=128,r=8,s=4$, the priced QSA, GDN and standard GQA schedules beat 10×, and $W_O$ beats 9.5× in FLOPs. |
-| [isotropic_prefill_decode_obstruction](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L66) | Counterexample / Barrier | Bessel's inequality forces $(B-s)(1-\epsilon^2)\le r$ on orthonormal input rows and $B\le r+s$ at zero tolerance. |
-| [duplicate_row_kernel_iff](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L100) | Accuracy / Soundness | Two rows have equal projected values exactly when their difference lies in the projection kernel. |
-| [coupled_bilinear_separation](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L119) | Counterexample / Barrier | The independent leading components lose the entire example. Its coupled rank-one V–O or unrotated Q–K product has zero error. |
-| [global_output_folding_counterexample](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L138) | Counterexample / Barrier | Two heads reading different values invalidate a globally folded sum of opposite output blocks. |
-| [gqa_factor_crossovers](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L144) | Effectiveness / Dominance | Independent and group-shared factors have distinct projection thresholds, and independent QFN cache growth starts at width 22. |
-| [whitened_trace_frobenius](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L162) | Accuracy / Soundness | For second moment $LL^\top$, the weighted trace loss equals the squared Frobenius norm of $(W-\widehat W)L$, even for singular $L$. |
-| [whitened_rank_one_separation](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L194) | Counterexample / Barrier | In the diagonal witness, the ordinary leading component incurs weighted loss $t^2$ and the best rank-at-most-one weighted loss is 4 for $t>2$. |
-| [event_mass_shift_identity](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L246) | Accuracy / Soundness | Multiplying event odds by $K$ and subtracting the original mass gives $F_K(a)$. |
-| [margin_bound_peak](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L264) | Accuracy / Soundness | $F_K(a)$ never exceeds its value at $1/(1+\sqrt K)$ on the probability interval. |
-| [margin_peak_eq_tanh](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L274) | Accuracy / Soundness | For $K=e^{2\gamma}$ the peak equals $\tanh(\gamma/2)$. |
-| [margin_bound_monotone](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L293) | Accuracy / Soundness | The mass shift is nondecreasing up to the peak. |
-| [margin_bound_complement](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L306) | Accuracy / Soundness | At complementary masses with $a\le1/2$, the possible increase at $a$ dominates that at $1-a$. |
-| [margin_bound_tail_odds](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L317) | Accuracy / Soundness | Substituting $a=z/(1+z)$ gives the explicit tail-odds fraction. |
-| [top_one_softmax_tail](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L352) | Accuracy / Soundness | A winner's gap bounds the coarse softmax tail mass by $z/(1+z)$ with $z=(N-1)e^{-\Delta}$. |
-| [top_one_event_certificate](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L410) | Accuracy / Soundness | The capped top-one law bounds the increase of every event under independent bounded logit perturbations. |
-| [top_one_margin_attained](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L465) | Effectiveness / Dominance | Equal losers and opposite endpoint changes attain the capped law for a prescribed lower gap bound, with the exact gap on the tail branch. |
-| [top_two_internal_shift](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L519) | Counterexample / Barrier | Two active logits shift mass between them even in the limit of infinite separation from a third. |
-| [prepared_rmsnorm_radius](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L581) | Accuracy / Soundness | A raw error ball yields a prepared RMSNorm/gain radius and a bound on a scaled dot against an exact key. |
-| [relu_indexer_topk](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L622) | Accuracy / Soundness | ReLU score intervals with strict winner/loser separation certify all pairwise comparisons across the proposed selection boundary. |
-| [centroid_group_identity](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L649) | Accuracy / Soundness | One sum of output blocks acting on the group anchor plus all residual products equals the original head sum. |
-| [centroid_omitted_error](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L658) | Accuracy / Soundness | Omission error is the omitted image sum, bounded by the sum of operator norms times post-gate distances. |
-| [centroid_block_ratios](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L679) | Effectiveness / Dominance | Ten or nine matches per twelve yield cost ratios 4× or 3×. Two anchor blocks add $1/12$ of the equal-width dense payload. |
-| [gate_residual_and_sink_counterexample](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L691) | Counterexample / Barrier | The gate discrepancy persists at exact sink collapse. Gates $1/2$ and $1/4$ on the same unit value differ by $1/4$. |
-| [strassen_payload_blowup](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L700) | Counterexample / Barrier | Seven equal-size prepared weight blocks require $7/4$ of the four-block dense payload. |
-| [kronecker_minor_obstruction](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L710) | Counterexample / Barrier | A nonzero two-by-two minor after rearrangement rules out every single Kronecker factorization of that shape. |
+| [prefill_row_certificate](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L36) | Accuracy / Soundness | Linear projection error is bounded by a valid residual-image cap. Promoting the original row gives zero error. |
+| [priced_mgs_break_even](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L54) | Effectiveness / Dominance | The normalized FLOP inequality includes pivoted modified Gram–Schmidt, all promoted rows and reconstruction of the accepted rows. |
+| [prefill_flop_speedups](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L61) | Effectiveness / Dominance | At $B=128,r=8,s=4$, the priced QSA, GDN and standard GQA schedules beat 10×, and $W_O$ beats 9.5× in FLOPs. |
+| [isotropic_prefill_decode_obstruction](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L73) | Counterexample / Barrier | Bessel's inequality forces $(B-s)(1-\epsilon^2)\le r$ on orthonormal input rows and $B\le r+s$ at zero tolerance. |
+| [duplicate_row_kernel_iff](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L107) | Accuracy / Soundness | Two rows have equal projected values exactly when their difference lies in the projection kernel. |
+| [coupled_bilinear_separation](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L126) | Counterexample / Barrier | The independent leading components lose the entire example. Its coupled rank-one V–O or unrotated Q–K product has zero error. |
+| [global_output_folding_counterexample](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L145) | Counterexample / Barrier | Two heads reading different values invalidate a globally folded sum of opposite output blocks. |
+| [gqa_factor_crossovers](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L151) | Effectiveness / Dominance | Independent and group-shared factors have distinct projection thresholds, and independent QFN cache growth starts at width 22. |
+| [whitened_trace_frobenius](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L169) | Accuracy / Soundness | For second moment $LL^\top$, the weighted trace loss equals the squared Frobenius norm of $(W-\widehat W)L$, even for singular $L$. |
+| [whitened_rank_one_separation](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L201) | Counterexample / Barrier | In the diagonal witness, the ordinary leading component incurs weighted loss $t^2$ and the best rank-at-most-one weighted loss is 4 for $t>2$. |
+| [event_mass_shift_identity](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L253) | Accuracy / Soundness | Multiplying event odds by $K$ and subtracting the original mass gives $F_K(a)$. |
+| [margin_bound_peak](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L271) | Accuracy / Soundness | $F_K(a)$ never exceeds its value at $1/(1+\sqrt K)$ on the probability interval. |
+| [margin_peak_eq_tanh](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L281) | Accuracy / Soundness | For $K=e^{2\gamma}$ the peak equals $\tanh(\gamma/2)$. |
+| [margin_bound_monotone](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L300) | Accuracy / Soundness | The mass shift is nondecreasing up to the peak. |
+| [margin_bound_complement](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L313) | Accuracy / Soundness | At complementary masses with $a\le1/2$, the possible increase at $a$ dominates that at $1-a$. |
+| [margin_bound_tail_odds](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L324) | Accuracy / Soundness | Substituting $a=z/(1+z)$ gives the explicit tail-odds fraction. |
+| [top_one_softmax_tail](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L359) | Accuracy / Soundness | A winner's gap bounds the coarse softmax tail mass by $z/(1+z)$ with $z=(N-1)e^{-\Delta}$. |
+| [top_one_event_certificate](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L417) | Accuracy / Soundness | The capped top-one law bounds the increase of every event under independent bounded logit perturbations. |
+| [top_one_margin_attained](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L472) | Effectiveness / Dominance | Equal losers and opposite endpoint changes attain the capped law for a prescribed lower gap bound, with the exact gap on the tail branch. |
+| [top_two_internal_shift](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L526) | Counterexample / Barrier | Two active logits shift mass between them even in the limit of infinite separation from a third. |
+| [prepared_rmsnorm_radius](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L588) | Accuracy / Soundness | A raw error ball yields a prepared RMSNorm/gain radius and a bound on a scaled dot against an exact key. |
+| [relu_indexer_topk](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L629) | Accuracy / Soundness | ReLU score intervals with strict winner/loser separation certify all pairwise comparisons across the proposed selection boundary. |
+| [centroid_group_identity](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L656) | Accuracy / Soundness | One sum of output blocks acting on the group anchor plus all residual products equals the original head sum. |
+| [centroid_omitted_error](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L665) | Accuracy / Soundness | Omission error is the omitted image sum, bounded by the sum of operator norms times post-gate distances. |
+| [centroid_block_ratios](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L686) | Effectiveness / Dominance | Ten or nine matches per twelve yield cost ratios 4× or 3×. Two anchor blocks add $1/12$ of the equal-width dense payload. |
+| [gate_residual_and_sink_counterexample](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L698) | Counterexample / Barrier | The gate discrepancy persists at exact sink collapse. Gates $1/2$ and $1/4$ on the same unit value differ by $1/4$. |
+| [strassen_payload_blowup](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L707) | Counterexample / Barrier | Seven equal-size prepared weight blocks require $7/4$ of the four-block dense payload. |
+| [kronecker_minor_obstruction](../MLResearch/ProjectionSubspaceBilinearAndMargin.lean#L717) | Counterexample / Barrier | A nonzero two-by-two minor after rearrangement rules out every single Kronecker factorization of that shape. |
 
 ## 5. Empirical verification and reproduction
 

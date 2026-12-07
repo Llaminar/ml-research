@@ -1,3 +1,10 @@
+/-
+Copyright (c) 2026 David Sanftenberg. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+SPDX-License-Identifier: Apache-2.0
+Source: https://github.com/Llaminar/ml-research
+-/
+
 import Mathlib.Data.Finset.Max
 import Mathlib.Data.List.Basic
 import Mathlib.Tactic

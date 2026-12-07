@@ -271,72 +271,72 @@ Each row links to the declaration of one public `theorem`. Counts are **31 + 14 
 
 | Public theorem | Category | Result |
 |---|---|---|
-| [`causal_ov_database_logit`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L55) | Accuracy / Soundness | The ordinary real dot product equals $-L$ times Boolean overlap on every database key. |
-| [`causal_ov_dense_softmax`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L68) | Accuracy / Soundness | Summing exponentials and values over the visible database, sentinel and queries gives the stated normalized row. |
-| [`causal_ov_log_scale`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L82) | Accuracy / Soundness | $L\ge\ln(8n)$ bounds a query-token weight by $1/(8n)$. |
-| [`causal_ov_query_mass_le`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L99) | Accuracy / Soundness | At most $n$ visible query tokens contribute at most $1/8$ total mass. |
-| [`causal_ov_no_witness_mass_le`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L109) | Counterexample / Barrier | Positive Boolean overlap everywhere bounds the entire database mass by $1/8$. |
-| [`causal_ov_no_witness_le_ninth`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L127) | Counterexample / Barrier | Including the sentinel sharpens the no-witness output upper bound to $1/9$. |
-| [`causal_ov_no_witness_le`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L135) | Counterexample / Barrier | The no-witness row also satisfies the conservative $1/8$ threshold. |
-| [`causal_ov_witness_mass_ge`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L141) | Counterexample / Barrier | A single orthogonal database key forces database mass at least one. |
-| [`causal_ov_witness_ge`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L148) | Counterexample / Barrier | A witness forces the normalized row output to at least $8/17$. |
-| [`causal_ov_gap_constants`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L155) | Counterexample / Barrier | The conservative gap is $47/136$, leaving $99/680$ after opposite tenth-errors. |
-| [`causal_ov_gap_decides`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L161) | Counterexample / Barrier | A $3/10$ cutoff decides either alternative for every tenth-accurate row. |
-| [`causal_ov_batch_decides`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L175) | Counterexample / Barrier | Taking the disjunction over all query rows decides existence of a pair across the two lists. |
-| [`causal_ov_gqa_replication`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L187) | Counterexample / Barrier | Any replicated query head over the shared KV group inherits both threshold decisions. |
-| [`purity_captured_mass_le`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L205) | Counterexample / Barrier | Squared captured mass is at most subset cardinality times ambient purity. |
-| [`purity_captured_mass_le_sqrt`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L215) | Counterexample / Barrier | Taking a square root bounds captured mass on every subset. |
-| [`sparse_capture_card_lower`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L220) | Counterexample / Barrier | Capturing mass at least $1-\alpha$ requires cardinality at least $(1-\alpha)^2/P$. |
-| [`diffuse_top64_failure`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L228) | Counterexample / Barrier | Every 64-element choice on the uniform 4,096-token row admits unit-bounded values with error $63/32$. |
-| [`affine_exp_factor`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L289) | Accuracy / Soundness | An affine-lattice exponential weight factors into one row shift and a geometric power. |
-| [`affine_den_pos`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L298) | Accuracy / Soundness | The true causal denominator is positive for every row. |
-| [`affine_shift_cancels`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L302) | Accuracy / Soundness | Normalization cancels the shift and yields a ratio of two prefix polynomials. |
-| [`blockPoly_split`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L316) | Accuracy / Soundness | A block polynomial splits into left and shifted-right polynomials. |
-| [`blockPolynomial_eval`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L326) | Accuracy / Soundness | Evaluating the shared coefficient polynomial recovers the scalar block sum. |
-| [`blockPolynomial_degree_lt`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L331) | Accuracy / Soundness | A nonempty coefficient block of length $m$ has natural degree below $m$. |
-| [`dyadic_causal_eval_exact`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L364) | Accuracy / Soundness | The dyadic recursion computes each local prefix at its own query base, at every offset. |
-| [`dyadic_full_causal_softmax_exact`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L384) | Accuracy / Soundness | Dyadic evaluations of value and unit coefficients give the exact dense causal softmax ratio. |
-| [`vandermonde_2x2_det_ne_zero`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L392) | Effectiveness / Dominance | Distinct bases give a nonsingular two-by-two Vandermonde kernel. |
-| [`affine_kernel_det_ne_zero`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L398) | Effectiveness / Dominance | Distinct projected queries make the entire unmasked, shifted exponential kernel nonsingular. |
-| [`dyadic_cross_work_le`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L420) | Effectiveness / Dominance | The normalized cross-half work recurrence is at most $2^k k^3$. |
-| [`dyadic_cross_work_scaled`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L432) | Effectiveness / Dominance | A constant-factor bound on each cross charge scales the recurrence and its closed upper bound. |
-| [`dyadic_cross_work_lt_quadratic`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L447) | Effectiveness / Dominance | For $k\ge10$, both the recurrence and its cubic-log bound are strictly below $N^2$. |
-| [`dyadic_work_examples`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L466) | Effectiveness / Dominance | The normalized bound beats $1024^2$ at $k=10$ and yields a ratio strictly between 44.9 and 45 at $k=18$. |
+| [`causal_ov_database_logit`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L62) | Accuracy / Soundness | The ordinary real dot product equals $-L$ times Boolean overlap on every database key. |
+| [`causal_ov_dense_softmax`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L75) | Accuracy / Soundness | Summing exponentials and values over the visible database, sentinel and queries gives the stated normalized row. |
+| [`causal_ov_log_scale`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L89) | Accuracy / Soundness | $L\ge\ln(8n)$ bounds a query-token weight by $1/(8n)$. |
+| [`causal_ov_query_mass_le`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L106) | Accuracy / Soundness | At most $n$ visible query tokens contribute at most $1/8$ total mass. |
+| [`causal_ov_no_witness_mass_le`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L116) | Counterexample / Barrier | Positive Boolean overlap everywhere bounds the entire database mass by $1/8$. |
+| [`causal_ov_no_witness_le_ninth`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L134) | Counterexample / Barrier | Including the sentinel sharpens the no-witness output upper bound to $1/9$. |
+| [`causal_ov_no_witness_le`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L142) | Counterexample / Barrier | The no-witness row also satisfies the conservative $1/8$ threshold. |
+| [`causal_ov_witness_mass_ge`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L148) | Counterexample / Barrier | A single orthogonal database key forces database mass at least one. |
+| [`causal_ov_witness_ge`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L155) | Counterexample / Barrier | A witness forces the normalized row output to at least $8/17$. |
+| [`causal_ov_gap_constants`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L162) | Counterexample / Barrier | The conservative gap is $47/136$, leaving $99/680$ after opposite tenth-errors. |
+| [`causal_ov_gap_decides`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L168) | Counterexample / Barrier | A $3/10$ cutoff decides either alternative for every tenth-accurate row. |
+| [`causal_ov_batch_decides`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L182) | Counterexample / Barrier | Taking the disjunction over all query rows decides existence of a pair across the two lists. |
+| [`causal_ov_gqa_replication`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L194) | Counterexample / Barrier | Any replicated query head over the shared KV group inherits both threshold decisions. |
+| [`purity_captured_mass_le`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L212) | Counterexample / Barrier | Squared captured mass is at most subset cardinality times ambient purity. |
+| [`purity_captured_mass_le_sqrt`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L222) | Counterexample / Barrier | Taking a square root bounds captured mass on every subset. |
+| [`sparse_capture_card_lower`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L227) | Counterexample / Barrier | Capturing mass at least $1-\alpha$ requires cardinality at least $(1-\alpha)^2/P$. |
+| [`diffuse_top64_failure`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L235) | Counterexample / Barrier | Every 64-element choice on the uniform 4,096-token row admits unit-bounded values with error $63/32$. |
+| [`affine_exp_factor`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L296) | Accuracy / Soundness | An affine-lattice exponential weight factors into one row shift and a geometric power. |
+| [`affine_den_pos`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L305) | Accuracy / Soundness | The true causal denominator is positive for every row. |
+| [`affine_shift_cancels`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L309) | Accuracy / Soundness | Normalization cancels the shift and yields a ratio of two prefix polynomials. |
+| [`blockPoly_split`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L323) | Accuracy / Soundness | A block polynomial splits into left and shifted-right polynomials. |
+| [`blockPolynomial_eval`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L333) | Accuracy / Soundness | Evaluating the shared coefficient polynomial recovers the scalar block sum. |
+| [`blockPolynomial_degree_lt`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L338) | Accuracy / Soundness | A nonempty coefficient block of length $m$ has natural degree below $m$. |
+| [`dyadic_causal_eval_exact`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L371) | Accuracy / Soundness | The dyadic recursion computes each local prefix at its own query base, at every offset. |
+| [`dyadic_full_causal_softmax_exact`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L391) | Accuracy / Soundness | Dyadic evaluations of value and unit coefficients give the exact dense causal softmax ratio. |
+| [`vandermonde_2x2_det_ne_zero`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L399) | Effectiveness / Dominance | Distinct bases give a nonsingular two-by-two Vandermonde kernel. |
+| [`affine_kernel_det_ne_zero`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L405) | Effectiveness / Dominance | Distinct projected queries make the entire unmasked, shifted exponential kernel nonsingular. |
+| [`dyadic_cross_work_le`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L427) | Effectiveness / Dominance | The normalized cross-half work recurrence is at most $2^k k^3$. |
+| [`dyadic_cross_work_scaled`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L439) | Effectiveness / Dominance | A constant-factor bound on each cross charge scales the recurrence and its closed upper bound. |
+| [`dyadic_cross_work_lt_quadratic`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L454) | Effectiveness / Dominance | For $k\ge10$, both the recurrence and its cubic-log bound are strictly below $N^2$. |
+| [`dyadic_work_examples`](../MLResearch/GQANearLinearBarriersAndLattice.lean#L473) | Effectiveness / Dominance | The normalized bound beats $1024^2$ at $k=10$ and yields a ratio strictly between 44.9 and 45 at $k=18$. |
 
 ### `GQACertifiedSecantMultipole` · 14 theorems
 
 | Public theorem | Category | Result |
 |---|---|---|
-| [`exp_secant_le`](../MLResearch/GQACertifiedSecantMultipole.lean#L34) | Accuracy / Soundness | The endpoint secant upper-bounds the exponential on a symmetric interval of positive radius. |
-| [`monopole_mass_sandwich`](../MLResearch/GQACertifiedSecantMultipole.lean#L43) | Accuracy / Soundness | Centered logits confine true block mass to $[na,na\cosh\rho]$. |
-| [`monopole_midpoint_mass_error`](../MLResearch/GQACertifiedSecantMultipole.lean#L73) | Accuracy / Soundness | The midpoint has absolute mass error at most $na(\cosh\rho-1)/2$. |
-| [`monopole_centered_value_error`](../MLResearch/GQACertifiedSecantMultipole.lean#L86) | Accuracy / Soundness | Centered values and bounded weights give a residual at most $naD\sinh\rho$. |
-| [`disjoint_frontier_output_eq`](../MLResearch/GQACertifiedSecantMultipole.lean#L117) | Accuracy / Soundness | A disjoint frontier covering the prefix has exactly the dense token-level quotient. |
-| [`adaptive_frontier_output_bound`](../MLResearch/GQACertifiedSecantMultipole.lean#L129) | Accuracy / Soundness | Mass and centered-value residuals bound the complete normalized coordinate on any admissible frontier. |
-| [`adaptive_frontier_rounding_cell_exact`](../MLResearch/GQACertifiedSecantMultipole.lean#L159) | Accuracy / Soundness | An error interval strictly inside a constant quantization cell preserves the exact quantized output. |
-| [`sinhR_arsinhR`](../MLResearch/GQACertifiedSecantMultipole.lean#L175) | Accuracy / Soundness | The logarithmic inverse hyperbolic sine is a right inverse of hyperbolic sine. |
-| [`sinhR_strictMono`](../MLResearch/GQACertifiedSecantMultipole.lean#L189) | Accuracy / Soundness | Hyperbolic sine is strictly increasing on the real line. |
-| [`monopole_crossover_iff`](../MLResearch/GQACertifiedSecantMultipole.lean#L195) | Effectiveness / Dominance | The ideal centered-value acceptance test is equivalent to the closed-form key-radius cutoff. |
-| [`gqa_tree_amortized_work`](../MLResearch/GQACertifiedSecantMultipole.lean#L219) | Effectiveness / Dominance | One shared build amortizes over positive head count and gives the tight-control cold FLOP comparisons. |
-| [`exp_taylor2_remainder`](../MLResearch/GQACertifiedSecantMultipole.lean#L269) | Accuracy / Soundness | Cubic and quadratic remainder bounds for the exponential carry the factorial constants $1/6$ and $1/2$. |
-| [`second_order_moment_bounds`](../MLResearch/GQACertifiedSecantMultipole.lean#L281) | Accuracy / Soundness | Summing the Taylor remainders bounds both the mass estimate and the centered mixed-moment estimate. |
-| [`variance_only_needle_refutation`](../MLResearch/GQACertifiedSecantMultipole.lean#L331) | Counterexample / Barrier | An explicit 262K needle has tiny variance, large centroid error and a radius certificate that rejects it. |
+| [`exp_secant_le`](../MLResearch/GQACertifiedSecantMultipole.lean#L41) | Accuracy / Soundness | The endpoint secant upper-bounds the exponential on a symmetric interval of positive radius. |
+| [`monopole_mass_sandwich`](../MLResearch/GQACertifiedSecantMultipole.lean#L50) | Accuracy / Soundness | Centered logits confine true block mass to $[na,na\cosh\rho]$. |
+| [`monopole_midpoint_mass_error`](../MLResearch/GQACertifiedSecantMultipole.lean#L80) | Accuracy / Soundness | The midpoint has absolute mass error at most $na(\cosh\rho-1)/2$. |
+| [`monopole_centered_value_error`](../MLResearch/GQACertifiedSecantMultipole.lean#L93) | Accuracy / Soundness | Centered values and bounded weights give a residual at most $naD\sinh\rho$. |
+| [`disjoint_frontier_output_eq`](../MLResearch/GQACertifiedSecantMultipole.lean#L124) | Accuracy / Soundness | A disjoint frontier covering the prefix has exactly the dense token-level quotient. |
+| [`adaptive_frontier_output_bound`](../MLResearch/GQACertifiedSecantMultipole.lean#L136) | Accuracy / Soundness | Mass and centered-value residuals bound the complete normalized coordinate on any admissible frontier. |
+| [`adaptive_frontier_rounding_cell_exact`](../MLResearch/GQACertifiedSecantMultipole.lean#L166) | Accuracy / Soundness | An error interval strictly inside a constant quantization cell preserves the exact quantized output. |
+| [`sinhR_arsinhR`](../MLResearch/GQACertifiedSecantMultipole.lean#L182) | Accuracy / Soundness | The logarithmic inverse hyperbolic sine is a right inverse of hyperbolic sine. |
+| [`sinhR_strictMono`](../MLResearch/GQACertifiedSecantMultipole.lean#L196) | Accuracy / Soundness | Hyperbolic sine is strictly increasing on the real line. |
+| [`monopole_crossover_iff`](../MLResearch/GQACertifiedSecantMultipole.lean#L202) | Effectiveness / Dominance | The ideal centered-value acceptance test is equivalent to the closed-form key-radius cutoff. |
+| [`gqa_tree_amortized_work`](../MLResearch/GQACertifiedSecantMultipole.lean#L226) | Effectiveness / Dominance | One shared build amortizes over positive head count and gives the tight-control cold FLOP comparisons. |
+| [`exp_taylor2_remainder`](../MLResearch/GQACertifiedSecantMultipole.lean#L276) | Accuracy / Soundness | Cubic and quadratic remainder bounds for the exponential carry the factorial constants $1/6$ and $1/2$. |
+| [`second_order_moment_bounds`](../MLResearch/GQACertifiedSecantMultipole.lean#L288) | Accuracy / Soundness | Summing the Taylor remainders bounds both the mass estimate and the centered mixed-moment estimate. |
+| [`variance_only_needle_refutation`](../MLResearch/GQACertifiedSecantMultipole.lean#L338) | Counterexample / Barrier | An explicit 262K needle has tiny variance, large centroid error and a radius certificate that rejects it. |
 
 ### `GQALandmarkNystromAndSharedProposal` · 11 theorems
 
 | Public theorem | Category | Result |
 |---|---|---|
-| [`nystrom_heavy_correction_sum`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L34) | Accuracy / Soundness | The implemented hybrid sum equals the full landmark sum plus signed corrections on the heavy set. |
-| [`nystrom_heavy_output_bound`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L48) | Accuracy / Soundness | A pointwise tail residual and $\widehat Z>E$ bound normalized output error for signed approximations. |
-| [`nystrom_heavy_beats_both_baselines`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L106) | Effectiveness / Dominance | At 262K a single heavy correction agrees with dense while top-64 and rank-one landmarks approach opposite extremes. |
-| [`nystrom_narrow_tail_counterexample`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L132) | Counterexample / Barrier | Correcting the heavy token on a $\ln2$-spread tail still permits exactly $1/6$ error. |
-| [`softmax_log_perturbation_tanh`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L227) | Accuracy / Soundness | A uniform logit perturbation bounds a softmax mean shift by value range times $\tanh(\gamma/2)$. |
-| [`softmax_log_perturbation_tanh_attained`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L263) | Effectiveness / Dominance | Two exchanged logits with endpoint values attain the perturbation bound exactly. |
-| [`rope_template_error_le`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L289) | Accuracy / Soundness | Orthogonal rotation preserves dot products and the two template residuals give a Euclidean norm bound. |
-| [`shared_gqa_proposal_optimal`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L323) | Effectiveness / Dominance | Normalized column lengths minimize the summed quadratic head objective over positive proposals. |
-| [`rejection_softmax_exact_unbiased`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L356) | Accuracy / Soundness | Envelope rejection yields the exact conditional softmax law, its mean and reciprocal acceptance rate. |
-| [`flat_row_balanced_sample_variance`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L408) | Counterexample / Barrier | Enumerating independent balanced flat-row draws gives MSE $1/S$ and the exact RMS sample threshold. |
-| [`random_maclaurin_variance_explosion`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L443) | Counterexample / Barrier | Orthogonal scaled axes give squared feature magnitude $L^{4p}$ for every sign array, including $2^{52}$ at the tested scale. |
+| [`nystrom_heavy_correction_sum`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L41) | Accuracy / Soundness | The implemented hybrid sum equals the full landmark sum plus signed corrections on the heavy set. |
+| [`nystrom_heavy_output_bound`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L55) | Accuracy / Soundness | A pointwise tail residual and $\widehat Z>E$ bound normalized output error for signed approximations. |
+| [`nystrom_heavy_beats_both_baselines`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L113) | Effectiveness / Dominance | At 262K a single heavy correction agrees with dense while top-64 and rank-one landmarks approach opposite extremes. |
+| [`nystrom_narrow_tail_counterexample`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L139) | Counterexample / Barrier | Correcting the heavy token on a $\ln2$-spread tail still permits exactly $1/6$ error. |
+| [`softmax_log_perturbation_tanh`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L234) | Accuracy / Soundness | A uniform logit perturbation bounds a softmax mean shift by value range times $\tanh(\gamma/2)$. |
+| [`softmax_log_perturbation_tanh_attained`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L270) | Effectiveness / Dominance | Two exchanged logits with endpoint values attain the perturbation bound exactly. |
+| [`rope_template_error_le`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L296) | Accuracy / Soundness | Orthogonal rotation preserves dot products and the two template residuals give a Euclidean norm bound. |
+| [`shared_gqa_proposal_optimal`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L330) | Effectiveness / Dominance | Normalized column lengths minimize the summed quadratic head objective over positive proposals. |
+| [`rejection_softmax_exact_unbiased`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L363) | Accuracy / Soundness | Envelope rejection yields the exact conditional softmax law, its mean and reciprocal acceptance rate. |
+| [`flat_row_balanced_sample_variance`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L415) | Counterexample / Barrier | Enumerating independent balanced flat-row draws gives MSE $1/S$ and the exact RMS sample threshold. |
+| [`random_maclaurin_variance_explosion`](../MLResearch/GQALandmarkNystromAndSharedProposal.lean#L450) | Counterexample / Barrier | Orthogonal scaled axes give squared feature magnitude $L^{4p}$ for every sign array, including $2^{52}$ at the tested scale. |
 
 ## 6. Empirical verification and reproduction
 
