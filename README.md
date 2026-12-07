@@ -495,3 +495,9 @@ lake env lean --trust=0 -DwarningAsError=true MLResearch.lean
 ```
 
 Pinned revisions: [lean-toolchain](lean-toolchain) · [lake-manifest.json](lake-manifest.json) · [GitHub Actions CI](https://github.com/Llaminar/ml-research/actions/workflows/lean.yml)
+
+---
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).

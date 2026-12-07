@@ -1,4 +1,5 @@
 name = "ml-research"
+license = "Apache-2.0"
 defaultTargets = ["MLResearch"]
 lintDriver = "batteries/runLinter"
 lintDriverArgs = ["MLResearch"]
