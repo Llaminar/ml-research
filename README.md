@@ -529,6 +529,7 @@ Shift-corrected outward-quantized `832 B` / `592 B` INT8 multipole records, MI50
 | 41–43 · Anisotropic covering, four-tier `H-GQA` and adjacent-field transfers | [Anisotropic envelopes, four-tier H-GQA and adjacent-field transfers](docs/qfn_gqa_anisotropic_hybrid_and_adjacent.md) · [Batch 15 implementation wave](docs/qfn_qsa_llaminar_implementation_plan.md#batch-15--tracks-3843-implementation-wave) |
 | 44–46 · Outlier peeling, split-band RoPE and Gibbs-centered Whitney FMM | [Outlier peeling, RoPE band splitting and Gibbs-centered Whitney FMM](docs/qfn_gqa_peel_rope_and_whitney_fmm.md) · [Batch 16 implementation wave](docs/qfn_qsa_llaminar_implementation_plan.md#batch-16--tracks-4449-implementation-wave) |
 | 47–49 · Subquadratic discovery, entropy/wavelets and compact GPU rooflines | [Subquadratic discovery, entropy/wavelets and compact GPU rooflines](docs/qfn_gqa_discovery_entropy_and_roofline.md) · [Batch 16 implementation wave](docs/qfn_qsa_llaminar_implementation_plan.md#batch-16--tracks-4449-implementation-wave) |
+| Empirical trained-QFN & MI50 audit | [Trained QFN activation refutations & MI50 hardware audit (Tracks 4, 24, 28, 38, 40–42)](docs/qfn_empirical_trained_qfn_mi50_audit.md) |
 
 ## Verification
 
