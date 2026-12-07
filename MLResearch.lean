@@ -80,3 +80,13 @@ import MLResearch.TransactionalHeterogeneousMTP
 import MLResearch.ReversibleGDNUndoAndTileStream
 import MLResearch.StripeCollectiveOverlapAndPeer
 import MLResearch.CarryCoalescingAndCertifiedHead
+
+-- MI50 (gfx906) prefill moonshots & practical fast matmul wave (Tracks 27–32): unpack-once int8 slabs, v_dot4/v_dot2 lifting & certified router,
+-- off-CU SDMA microbatching & split barriers, inter-sublayer HC fusion & Layer-0 deduplication, certified top-k' MoE & MI50 WY chunking,
+-- practical fast bilinear matrix multiplication (Brent/Karstadt–Schwartz/flip-graph/v_dot4 integer Strassen & galactic 9/4 barrier)
+import MLResearch.MI50UnpackAmortizationAndSlab
+import MLResearch.MI50Dot4LiftingAndCertifiedRouter
+import MLResearch.MI50SDMAMicrobatchAndBarriers
+import MLResearch.MI50HyperConnectionFusion
+import MLResearch.PrefillMoEPruningAndSparseGDN
+import MLResearch.PracticalFastMatmulAndMI50GEMM
