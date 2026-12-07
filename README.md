@@ -10,12 +10,6 @@ Formally verified inference optimizations for **Qwen3.8-Flash-Next (QFN)** and r
 
 **`62` Lean 4 modules · `1,683` public theorems · `14,158` declarations verified by MLAudit at `trustLevel = 0` · `20` deterministic stdlib-only Python 3.10+ verification suites · [Apache 2.0 License](LICENSE).** The audit checks for zero `sorry` and standard axioms only.
 
-**Batch 14 (Tracks 33–37): Exhaustive Optimal Quantization Codebook Decoding Across All 23 Llaminar Formats, GEMV/GEMM & MI50 / 7900 XTX / RTX 3090** adds five Lean modules with 28 public theorems each (140 total). Two suites verify the decoders and enumerate all 23 formats at GEMV M1 and GEMM M512 on three GPUs (`N=12288, K=5120`). The matrix records pinned dispatch and model optima. Hardware speedups require per-cell timing. [Tracks 33–35 report](docs/qfn_codebook_uniform_bitplane_and_lut.md) · [Tracks 36–37 report](docs/qfn_codebook_grid_and_cross_arch.md) · [Batch 14 implementation wave](docs/qfn_qsa_llaminar_implementation_plan.md#batch-14--tracks-3337-implementation-wave)
-
-**Batch 13 (Tracks 27–32): MI50 (`gfx906`) Prefill Moonshots & Practical Fast Matrix Multiplication** adds six modules with 28 public theorems each (168 total). The two suites replay native-word counterexamples and model prefill costs on four MI50s. [Unpack amortization, packed dots and SDMA](docs/qfn_mi50_unpack_dot4_and_sdma.md) · [HC fusion, prefill MoE and fast matmul](docs/qfn_mi50_hc_fusion_and_prefill_moe.md) · [Batch 13 implementation wave](docs/qfn_qsa_llaminar_implementation_plan.md#batch-13--tracks-2732-implementation-wave)
-
-**Batch 12 (Tracks 22–26): Bit-Exact & Batch-Invariant Decode-Latency Breakthroughs** adds five modules with 28 public theorems each (140 total). The decode reference is a request run alone at M1 on the same backend and arithmetic policy. [Canonical decode DAGs and transactional MTP](docs/qfn_canonical_dag_and_transactional_mtp.md) · [Reversible undo, stripe collectives and certified screening](docs/qfn_reversible_undo_stripe_and_carry.md) · [Batch 12 implementation wave](docs/qfn_qsa_llaminar_implementation_plan.md#batch-12--tracks-2226-implementation-wave)
-
 ---
 
 ## 1. Advances Over Official Reference Kernels (Training-Free)
