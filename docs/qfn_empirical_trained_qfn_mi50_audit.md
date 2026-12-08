@@ -471,3 +471,24 @@ Hardware counters on idle `MI50 GPU[1]` (`PCI 0000:8c:00.0`, 60 CUs) **refute th
 - **CUDA `PF-M2v2` (`P1_NormQ8 full_rows=480` 4-branch/CTA at `M=512`):** regressed **`+23..+30 µs/L`** DRAM-row/TLB spread across 95L (`+1.27/+0.93 ms` net, masking `-1.15 ms` real `0-ULP` wins on `B83` GDN/QSA + `B512 Imma128`) — reverted.
 - **CUDA `GV_HCFFN P3-M4` partial rejects:** `skew dirxb` 4× `__ldg` (`+10..+30 µs/L`), `cp.async HCDown` (`+0.94 µs/L`), `P2a shpq` (`+2.29 µs/L`) — cut while keeping `P1a float4` (`-2.34/-1.92 µs/L`).
 - **ROCm `PF595` 5-mix attribution (`MI50 GPU[3]`):** static `tile = blockIdx.x; tile += 180` causes **`+89..+185 µs` Wave-2 solo-CTA tails** in `PrefillGDN`/`QSA` across all 5 mixes (`C2 P4`: `192` tiles / `180` CTAs → `66→134 µs` cliff!), plus `1L ROCmRetainedPrefillPLE` drops to `g=120 gen=1` on `IQ4_NL` (`+3.06 ms`) & `IQ1_M/S` (`+3.28 ms`). Conversely, `M=1` `36L RetainedGDN` (`Q5_K`) & `12L RetainedQSA` (`Q6_K`) are **NOT** secondary-mix cliffs (`2.19/2.20` vs `2.17 ms` `Q4_K_XL`).
+
+---
+
+### 7.8 Update (`2026-12-08 23:05Z`) — `4×MI50 f15` Triple Crown Complete (`HCFFN-M16`) & CUDA `P3-M4v2` (`-0.93 / -0.98 ms/tx`, `36/36`)
+
+- **Win #22 — `e841e1df1` (`ROCm HCFFN-M16`, local `qfn-megakernels`, `1` file `5,208 L`, `0/64` diffs, `246/246` ELFs `PRIV=0`, `12/12` `f15` SS iters faster):**
+  - Completes the `4×MI50 f15` megakernel triple crown (stacking additively with `GDN-W4` `e9fbff330` + `Task 5` `107831405` → projected stacked `f15` **`~30.2–32.3 ms/step`** across all 4 admissible mixes, `~2.2–2.3×` vs pre-swarm `UD-IQ1_M/S` `69.5 / 74.1 ms`!):
+    - `UD-Q4_K_XL` `f15`: **`35.753 → 33.901 ms/st` (`-1.852 ms`, `81.37 → 85.81 tok/s`, `1.055×`)** | `dyn15 -27.8 µs`, `f7` flat `+12.3 µs`.
+    - `UD-IQ4_XS` `f15`: **`37.443 → 35.411 ms/st` (`-2.032 ms`, `155.39 → 164.30 tok/s`, `1.057×`)** | `f7 -22.6 µs`.
+    - `UD-IQ1_M` `f15`: **`47.010 → 45.066 ms/st` (`-1.944 ms`, `75.63 → 78.90 tok/s`)** | `off -30 µs`.
+    - `UD-IQ1_S` `f15`: **`47.643 → 45.600 ms/st` (`-2.043 ms`, `122.12 → 127.59 tok/s`)** | `f7 -26 µs`.
+- **Win #23 — `8c54dcdba` (`CUDA GV_HCFFN P3-M4v2`, local `qfn-megakernels`, **`+224/-87` lines ONLY**, `0/384`+`0/64` diffs, `104/104` `sm_86` `0B` spills, **`36/36` paired MTP iters faster!**):**
+  - Dedicated branchless `FP32` `hc_{attn,ffn}_inject` (`8`-in-flight `r_cnt==1` / `2`-in-flight `r_cnt>=2`, matching `PreparedWeightRepresentationContract.h:206` promoting all 103 layer injection weights to `FP32`!) + `float4` `verifierHCWriteNormQ8` + non-stalling 1-ahead `HCDownQ8`:
+    - `UD-IQ1_S`: **`f7 17.402→16.467 (-0.934 ms, 222.09 tok/s, +11.93)`**, **`f15 26.493→25.657 (-0.835 ms, 159.22)`**, **`dyn15 16.334→15.429 (-0.905 ms, 234.79, +13.01)`**.
+    - `UD-IQ1_M`: **`f7 17.571→16.593 (-0.978 ms, 257.13 tok/s, +14.30)`**, **`f15 26.633→25.777 (-0.856 ms, 190.99)`**, **`dyn15 16.009→15.083 (-0.926 ms, 252.07, +14.58)`**.
+  - Projected stacked `2×RTX 3090 f7`: **`~15.9–16.0 ms/tx`** (`-4.4..-4.8 ms/tx` vs `62d1bc9f8`, noting slight overlap w/ `b5f767765` `GDN` `HCWriteNormQ8`).
+- **Staged & pre-audited (`ROCm Task 6 / Option B`, `d1ead66eb`, `154/154` dual-arch ELFs `PRIV=0 VS=0`, `202/202 0-ULP memcmp==0`):** `PF595 PrefillHCFFN` `48L` cold-L2 `ABBA`: **`IQ4_NL -17.34 ms (1.152×)`**, **`UD-IQ1_S -6.46 ms (1.060×)`**, **`UD-IQ1_M -5.83 ms (1.053×)`**, `IQ4_XS -0.27 ms`, `Q4_K_XL` flat (`+0.0 KiB`).
+- **New negative proofs / rejects:**
+  - *CUDA `PF-M2v3` `persistentImma64xN` (`64×32` & `64×64` `BK=64`)*: regressed **`+12.63 / +12.09 ms`** (`0/64` diffs) — per-tile K-loop is latency/barrier-bound at `~1.95 µs/BK64-step` regardless of `BN`, so `5–6` tiles/CTA crushed `1–2` `128×128` tiles.
+  - *CUDA `GV_GDN m2` `cp.async.cg`*: regressed `M=8 P2+3a` (`+1.7..+2.3 µs/L`) & `P4` (`+0.5 µs`) — dropped (keeping `bm_p2_w + single-load xbH` `-3.3..-3.8 µs/L` at `M=16`).
+  - *ROCm `PrefillHCFFN` Option B ablations (`MI50 GPU[2]`)*: `P8_DN Hot32 1Colx32` at `PRIV=0` (`+16..+35 µs/L`), `P3_PP` (`+4V` spill), `Hot32` on `{4,5,12,13,15}`, `Q2_0 v_perm` (lost to `sQ2Lut[256]` by **`-0.90 ms`** in prefill — unlike `M=1` decode where `v_perm` won!), `HW saddr` (`+6..+10 µs`).
