@@ -492,3 +492,20 @@ Hardware counters on idle `MI50 GPU[1]` (`PCI 0000:8c:00.0`, 60 CUs) **refute th
   - *CUDA `PF-M2v3` `persistentImma64xN` (`64×32` & `64×64` `BK=64`)*: regressed **`+12.63 / +12.09 ms`** (`0/64` diffs) — per-tile K-loop is latency/barrier-bound at `~1.95 µs/BK64-step` regardless of `BN`, so `5–6` tiles/CTA crushed `1–2` `128×128` tiles.
   - *CUDA `GV_GDN m2` `cp.async.cg`*: regressed `M=8 P2+3a` (`+1.7..+2.3 µs/L`) & `P4` (`+0.5 µs`) — dropped (keeping `bm_p2_w + single-load xbH` `-3.3..-3.8 µs/L` at `M=16`).
   - *ROCm `PrefillHCFFN` Option B ablations (`MI50 GPU[2]`)*: `P8_DN Hot32 1Colx32` at `PRIV=0` (`+16..+35 µs/L`), `P3_PP` (`+4V` spill), `Hot32` on `{4,5,12,13,15}`, `Q2_0 v_perm` (lost to `sQ2Lut[256]` by **`-0.90 ms`** in prefill — unlike `M=1` decode where `v_perm` won!), `HW saddr` (`+6..+10 µs`).
+
+---
+
+### 7.9 Update (`2026-12-08 23:35Z`) — All 5/5 `4×MI50 M=1` Gates Cleared (`slc` L2-Bypass Miracle) & Track 53 `NO-GO`
+
+- **Win #24 — `ecad72819` + `6836b91ec` (`ROCm M=1 FastFullNativeHCFFN`, `0/64` diffs all 5 mixes, `470/470` dual-arch ELFs `PRIV=0`, `24/24` iters faster on `IQ1_S/IQ1_M/IQ4_NL/IQ4_XS`):**
+  - **Key architectural discovery (`3×` E2E amplification from `slc` L2-bypass!):** Single-GPU cold-flushed-L2 benchmarks showed `-0.04..-0.32 ms/48L`, whereas **real 48-layer `4×MI50` E2E gained `-0.82 to -1.05 ms/tok` (`3×` larger!)** because generic `global_load` on `IQ2_XXS/XS/S` & `IQ4_NL` evicted MI50's shared `8 MiB` L2 cache across layers; switching to `slc` L2-bypass + overlapped `FastIQGridPreload512` + `v_perm_b32` `Q2_0` (`flat_load 18→2`) **clears ALL 5/5 `4×MI50 M=1` 85% roofline gates simultaneously:**
+    - `UD-IQ1_S`: **`7.898 → 6.845 ms/tok` (`-1.053 ms`, `126.62 → 146.10 tok/s`, `1.154×`, PASS `≤7.24`)**
+    - `UD-IQ1_M`: **`7.915 → 7.045 ms/tok` (`-0.870 ms`, `126.35 → 141.97 tok/s`, `1.124×`, PASS `≤7.25`)**
+    - `IQ4_NL`: **`7.545 → 6.720 ms/tok` (`-0.824 ms`, `132.56 → 148.81 tok/s`, `1.123×`, PASS `≤7.42`)**
+    - `UD-IQ4_XS`: **`6.879 → 6.719 ms/tok` (`-0.160 ms`, `145.37 → 148.84 tok/s`, PASS `≤7.14`)** (`off -83.5 µs`)
+    - `UD-Q4_K_XL`: **`6.818 ms/tok` (`146.69 tok/s`, flat, PASS `≤6.99`)** (`off -22.1 µs`)
+- **Finalized Long-Context `FA2Sparse1Row K2x64` (`efbb918c8`, staged & pre-audited) + Definitive Track 53 `NO-GO` (`MI50 GPU[1]`):**
+  - **`efbb918c8` (`360/360` paired `AB+BA` iters faster, `memcmp == 0`):** `64K M=512` **TP4 `1,475.2→1,171.8 µs/L` (`-3.64 ms/12L, 1.259×, 916.3 GB/s` eff.!)** | **TP1 `3,753.0→3,215.2 µs/L` (`-6.45 ms/12L, 1.167×, 667.9 GB/s`)** | wins `-2.54 / -5.46 ms` even at worst-case `disjoint (R=1.0)`. `rocprofv3`: `L2_tot` **`1,549→1,036 MiB` (`-33.1%`, logical floor `1,024`)**, TP1 **`3,117→2,093 MiB` (`-32.9%`)**, `LDSconf 10.62/9.53 → 0.00`, `VALU -22.2% / -9.9%`.
+  - **Track 53 (`ROCmQwenSparseScreening.cuh` wider LDS pool staging / 3-kernel cooperative refine) → `NO-GO` (`< 3.0 ms` ceiling on MI50):** `32×64 +0.18 ms`, `16×128 -0.05 ms`, `all8/hist2048 -0.05 ms`, `pipe2/uint4/qreg2c +50..+190 µs/L`, 3-kernel cooperative `RWin=8/16` **`0.43–0.77×`** (`+32 MiB` score pass + loss of `dyn_tL`); `fp32_refine` is `55–63%` (`3.75–6.25 ms`), `hist_pass1` only `6–9%` (`0.60 ms`). *(In contrast, initial RTX 3090 probe shows CUDA `SingleCTA 3-k` beats shipped 4-kernel `refineActive32` **`1,134.6 → 813.1 µs/L (-3.86 ms/12L)`** — prototyping `IMMA m16n8k32` now!)*
+- **Staged `ROCm c6_ret_iq1` (`f166b4ab8`, `217/217 0-DIFF`, `258/258` ELFs `PRIV=0`):** dynamic integer work queues in `PrefillGDN`+`QSA` + fast `BF16`/`IQ4_NL` `1L PLE` (`2.45×`) → additive `PF595` wins across all 5 mixes: **`Q4_K_XL -2.33 ms`, `IQ4_XS -3.34 ms`, `IQ4_NL -5.29 ms`, `IQ1_M -5.72 ms`, `IQ1_S -6.24 ms`**.
+- **Silicon-floor proof (`M=1 96L fullNativeHCFFNPrefix`, `MI50 GPU[0]`):** back-to-back `12L` captured HIP graph (no artificial L2 flush) measures `16.64–16.96 µs/L` vs `16.48 µs` bare-metal burst+barrier floor (**`97–99%` of silicon floor!**); all 18 variants rejected (2-bar fused Norm+HCDown `+2.0..+3.3 µs/L`, scalar K$ `+0.5..+0.7 µs/L`, `3/4`-pass preload `+0.4..+0.9 µs/L`; impossible delete-the-phase oracle sum `-0.167 ms/96L`).
