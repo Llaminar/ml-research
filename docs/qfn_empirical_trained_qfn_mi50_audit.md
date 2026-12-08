@@ -393,3 +393,53 @@ Executing Track 56's complete Step-3 schedule showdown on **MI50 (`gfx906`, `64K
   1. `ROCmFastFullNativeHCFFN` (`M=1` across 7 shards): **`3,561` `flat_load/store`s** + serial uncached global `IQ2_XXS/XS/S` LUT loads (`3.2/16 KiB` LDS used).
   2. `ROCmRetainedPrefillHCFFN`: `IQ2_XXS/XS` missing LDS grid cache + 1-row `DualGU` (`+46.6/+47.3 ms` `IQ1_M/S` MTP `PF595` gap).
   3. Long-context QSA prefill queue (`rocm-long-pf` on idle `MI50 GPU[1]`): **Track 52** (`FA2Sparse1Row` `M=4..8` compacted unions) → **Track 53** (`sK[64]` wider LDS pool staging) → **Track 51** (closed-loop lag-1 spherical DPCM `INT5`/`INT6` offline break-even check).
+
+---
+
+### 7.6 Update (`2026-12-08 21:44Z`) — Certified Stacked `e9fbff330` (19 Commits), `GDN-W4`, & Track 52 Live `MI50` L2 Discovery
+
+#### A. Landed Win #19 — `ROCm GDN-W4` (`e9fbff330`, local `qfn-megakernels`, `0` diff bits, `258/258` ELFs `PRIV=0`)
+- Adds `1.000×`-HBM2-weight-read `GDNCompact16Fast` for `M=9..16` across all 5 mixes (`+1,362/-0` additive, `0B` diff `Prefix.cuh`, `12/12` `f15` SS iters faster, `-380..-592 MB/step` HBM2 saved):
+  - `UD-Q4_K_XL` `f15`: **`35.784 → 33.429 ms/st` (`-2.355 ms`, `81.30 → 87.02 tok/s`, `1.070×`)** | `f7` canary flat `+4.8 µs` (**confirms `ShardQ8` `+0x2500` offset shift has ZERO E2E impact**).
+  - `UD-IQ4_XS` `f15`: **`37.482 → 34.751 ms/st` (`-2.731 ms` clean [`-3.197` raw], `155.22 → 167.42 tok/s`, `1.079×`)** | `f7` canary flat `+8.9 µs`.
+  - `UD-IQ1_M` `f15`: **`60.372 → 57.688 ms/st` (`-2.684 ms`, `58.89 → 61.63 tok/s`)**.
+  - `UD-IQ1_S` `f15`: **`64.818 → 62.250 ms/st` (`-2.568 ms`, `89.76 → 93.47 tok/s`)**.
+- **Staged & pre-audited in `verifier` queue (f15 triple crown, additive with `GDN-W4`):**
+  - `ROCm Task 5` (`7f30d03eb`, `M=9..16 96L HCPrefix1024Q8`, gating now): **`-1.778 ms/step` (`lv=16`) / `-1.710 ms/step` (`lv=15`)**, `79/79 0-ULP` + `58.1 MB cmp 0-DIFF`, `.so -2.63 MB`, `GDN1024 -6.23 KB`.
+  - `ROCm HCFFN-M16` (`6d47250eb`, `48L M=16`, queued next): **`450/450 0-DIFF`**, `246/246` ELFs `PRIV=0`, `M=8` flat — cold-L2 `AB+BA`: `IQ1_S -2.465 ms (1.188×)`, `IQ1_M -2.284 ms (1.170×)`, `Q4_K_XL -1.966 ms (1.151×)`, `IQ4_XS -1.736 ms (1.125×)`, `IQ4_NL -1.444 ms (1.097×)`.
+
+#### B. Measured Certified Stacked Combined Release Checkpoint `lib_e9fbff330.so` (`506/506` GPU kernels `0B` spills, `0` diffs, `0` compat)
+
+| Backend / Model | `PF595` (`--no-mtp --no-prefix-cache`) | `M=1` (`nomtp` / `off`) | `f7` (`ms/st`, `tok/s`) | `f15` (`ms/st`, `tok/s`) | `dyn15` (`ms/st`, `tok/s`) |
+|---|---:|---:|---:|---:|---:|
+| **`4×MI50` `UD-Q4_K_XL`** | **`226.17 ms`** (`2,630.7 t/s`, PASS `≤226.3`) | **`6.865`** (PASS) / `6.973` | **`17.358 ms`** (`167.59 t/s`, `-0.984` vs `02f`) | **`33.279 ms`** (`87.41 t/s`) | **`17.375 ms`** (`167.43 t/s`) |
+| **`4×MI50` `UD-IQ4_XS`** | **`238.66 ms`** (`2,493.1 t/s`, PASS `≤242.2`) | **`6.870`** (PASS) / `6.944` | **`17.238 ms`** (`285.60 t/s`, `-1.328` vs `02f`) | **`34.784 ms`** (`167.27 t/s`) | **`17.253 ms`** (`285.35 t/s`) |
+| **`4×MI50` `UD-IQ1_M`** | `262.46 ms` clean (`2,267 t/s`) | `7.939` / `8.040` | **`17.703 ms`** (`200.85 t/s`, **`-27.00 / 2.53×`**) | **`34.998 ms`** (`101.59 t/s`, **`-34.55 / 1.99×`**) | **`17.731 ms`** (`200.52 t/s`) |
+| **`4×MI50` `UD-IQ1_S`** | `264.06 ms` clean (`2,253 t/s`) | `7.845` / `7.982` | **`17.974 ms`** (`254.34 t/s`, **`-30.65 / 2.71×`**) | **`35.564 ms`** (`163.60 t/s`, **`-38.58 / 2.09×`**) | **`18.001 ms`** (`253.95 t/s`) |
+| **`4×MI50` `IQ4_NL`** *(no MTP `add_eos_token`)* | `249.54 ms` (`2,384.4 t/s`) | `7.559` (`132.29 t/s`) | — | — | — |
+| **`2×RTX 3090` `UD-IQ1_S`** *(`-n 384`, `90/90` faster)* | **`180.27 ms`** (`3,300.6 t/s`, `-3.96`) | `7.262`\* / `7.357` (`-6 µs`) | **`17.022 ms`** (`214.85 t/s`, `-1.48` vs `02f`) | **`25.816 ms`** (`158.24 t/s`, `-3.22` vs `02f`) | **`15.935 ms`** (`227.35 t/s`) |
+| **`2×RTX 3090` `UD-IQ1_M`** *(`-n 384`, `90/90` faster)* | **`183.10 ms`** (`3,249.7 t/s`, `-5.17`) | **`7.404`** (PASS) / `7.499` | **`17.168 ms`** (`248.52 t/s`, `-1.74` vs `02f`) | **`25.937 ms`** (`189.81 t/s`, `-3.71` vs `02f`) | **`15.608 ms`** (`243.60 t/s`) |
+
+*\*`UD-IQ1_S nomtp-64 M=1` shifted `+22.8 µs` (`7.239→7.262`, post-faster-prefill boost shift); `-n 384 off` improved `-6 µs` (`3/3`).*
+
+#### C. Major Empirical Finding — Track 52 Phase 1 `rocprofv3` Counter Probe on `MI50 (gfx906) GPU[1]` (`64K M=512 K_sel=2048`)
+
+Hardware counters on idle `MI50 GPU[1]` (`PCI 0000:8c:00.0`, 60 CUs) **refute the assumption that shipped `FA2Sparse1Row` is currently HBM2-bound (and correct the MI50 L2 size assumption from `4 MiB` → actual `8 MiB`!):**
+
+| Mode | Distribution (`R4/R8/R16/R32`) | Warm `µs/L` (`12L ms`) | Eff. Payload | **`L2Hit%`** | HBM `FETCH` (`MiB`) | `VALU%` | `MEM%` | **`LDSconf`** |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| TP4 (`G=6`) | `qfn_cal` (`1.73/2.38/3.35/4.81×`) | `1,464` (`17.56`) | `734 GB/s` | **`88.5%`** | `172.8 / 1024` | `55.5%` | `28.9%` | **`11.30`** |
+| TP4 (`G=6`) | `qfn_cons` (`1.31/1.61/2.09/2.86×`) | `1,486` (`17.83`) | `722 GB/s` | `75.3%` | `~372 / 1024` | `54.7%` | `31.0%` | `11.14` |
+| TP4 (`G=6`) | `disjoint` (`1.00×`) | `1,583` (`19.00`) | `678 GB/s` | `54.1%` | `~722 / 1024` | `49.7%` | `40.1%` | `10.25` |
+| TP1 (`G=12×2`) | `qfn_cal` (`1.73/2.38/3.35/4.81×`) | `3,541` (`42.49`) | `607 GB/s` | **`79.8%`** | `614.6 / 2048` | `64.6%` | `24.3%` | **`9.69`** |
+| TP1 (`G=12×2`) | `disjoint` (`1.00×`) | `3,802` (`45.63`) | `565 GB/s` | `34.5%` | `~2059 / 2048` | `60.4%` | `35.4%` | `9.39` |
+| TP1 (`G=12×2`) | **`identical` (`R=512`, `U=512`)** | **`3,522` (`42.26`)** | `610 GB/s` | **`97.5%`** | `~114 / 2048` | `65.7%` | `21.8%` | `9.75` |
+
+- **`MemUnitStalled = 0.1%`!** Even forcing **100% identical rows (`R=512`)** moves TP1 by only **`-19 µs/L` (`-0.5%`)** — MI50's `8 MiB` L2 already captures `80–89%` of KV reuse passively!
+- **True bottleneck (`71–74%` on-chip overhead):** `SQ_INSTS_VALU` is **`3.10×` `fdot2`** (TP4) / **`2.21×`** (TP1). `s_memtime()` X-ray shows `K_DOT+PV_DOT` is only **`28.9%` TP4 / `25.7%` TP1** — dominated by 8-way `sV[8][256]` + 4-way `sK[32][68]` LDS bank conflicts (`11.30 / 9.69`), unhidden `issueVS(0)` `vmcnt(0)` stalls (`V_INIT+RESC` `14.5% / 22.0%`), scalar `packPair`, and `ds_bpermute` + 14-op `expf` (`12.0% / 13.9%`).
+- **Swizzle negative proof:** `kv_outer` regressed **`2.0×`** on `TokenMajor` TP1 (`3.55→7.16 ms/L`, bit-9 `512 B` half-channel TCC starvation); lower CTA concurrency (`60/120`, `slice_64/128/256`) regressed sharply; `pers_240` TP4 saves `-59 µs/L` (`-0.71 ms/12L`).
+- **Roofline implication for Track 52:** Eliminate `FA2Sparse1Row`'s `71–74%` on-chip LDS-conflict/VALU/waitcnt tax **first** (`0` diff bits, wins for ALL `R` incl. `R=1.0`!), *then* layer Track 52 `M=4..8` bit-exact union sharing once HBM2 traffic actually becomes exposed!
+
+#### D. Additional Stale `README.md` Items & New Negative Proofs
+- **Already gone in `llaminar@56c39439d`:** `README.md` `L155` `26.2 MB` GFX9 FP32 gate/up scratch (actual `C1=11.52 MB, C2=3.01 MB`); `L156` `336` repeated GDN prefill decay/beta pairs (already hoisted at `ROCmRetainedPrefillGDNCommon.hip.inc:4204-4221`); `L155` skipping `502` router `expf`s breaks `0-ULP` renorm (`P4b` total is only `2.1 ms`); `ROCmRetainedPrefillHCFFNMoEFast.hip.inc:2158,2166` already stages `iq2xxs`/`iq2xs` grids into LDS.
+- **New rejects:** ROCm `M=1` 1-wave `TopK512` (`+1.3..+1.7 µs/L` slower than 8-wave DPP `fastSelectRawTopK512`), `IQ4_NL` 3-in-flight (`+1.0 µs/L`, `V=50→58`), peeled `IQ4_NL` `.text` (`+4.15 KB`, `+19 µs`), `5× P3` unroll (`+11..+95 µs`); CUDA `PF-M2` pass-1 K-split (`+0.34/+0.44 ms` flat + 1-ULP greedy flip at tok 12/15 — dropped); CUDA `GV_GDN` `bal98` `fastLdm32Tile` (`256→320` masked tiles `+25%`, `+10.5 µs/L` — replaced by `V2-Q56Pref`).
