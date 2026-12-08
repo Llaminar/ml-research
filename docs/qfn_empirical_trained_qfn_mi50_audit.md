@@ -2,7 +2,7 @@
 
 ## Overview and Experimental Setup
 
-Several Batch 4, Batch 6, Batch 12–16 tracks proved sound mathematical bounds (`trustLevel = 0`) on synthetic fixtures while explicitly flagging trained-model activation spectra, attention-sink distributions, logit spreads, and on-device GPU timings as unmeasured. This report records **both empirical wins and empirical refutations** measured directly on **trained `Qwen3.8-Flash-Next` (`UD-IQ1_S`, `UD-IQ1_M`, `UD-IQ4_XS`, `UD-Q4_K_XL`) activations and real AMD Instinct MI50 (`gfx906`, 60 CUs, 32 GiB HBM2) and NVIDIA RTX 3090 (`sm_86`, 82 SMs, 24 GiB GDDR6X) hardware** against `Llaminar/llaminar` `qfn-megakernels` (`9acd0b517..a10e82b7e`), together with a **machine-readable real-QFN activation characterization dataset** ([`data/qfn_empirical_activation_profile.json`](../data/qfn_empirical_activation_profile.json), extractor [`scripts/extract_qfn_activation_profile.py`](../scripts/extract_qfn_activation_profile.py)) so future `ml-research` tracks can validate hypotheses against real trained QFN distributions before formalizing proofs.
+Several Batch 4, Batch 6, Batch 12–18 tracks proved sound mathematical bounds (`trustLevel = 0`) on synthetic or recalibrated fixtures while explicitly flagging trained-model activation spectra, attention-sink distributions, logit spreads, cross-row ambiguity unions, and on-device GPU timings as unmeasured. This report records **both empirical wins and empirical refutations** measured directly on **trained `Qwen3.8-Flash-Next` (`UD-IQ1_S`, `UD-IQ1_M`, `UD-IQ4_XS`, `UD-Q4_K_XL`) activations and real AMD Instinct MI50 (`gfx906`, 60 CUs, 32 GiB HBM2) and NVIDIA RTX 3090 (`sm_86`, 82 SMs, 24 GiB GDDR6X) hardware** against `Llaminar/llaminar` `qfn-megakernels` (`9acd0b517..62d1bc9f8`), together with a **machine-readable real-QFN activation characterization dataset** ([`data/qfn_empirical_activation_profile.json`](../data/qfn_empirical_activation_profile.json), extractor [`scripts/extract_qfn_activation_profile.py`](../scripts/extract_qfn_activation_profile.py)) so future `ml-research` tracks can validate hypotheses against real trained QFN distributions before formalizing proofs.
 
 - **Real QFN activation capture**:
   - **PR #1 (`N ∈ {595, 2048, 4096}`)**: Post-QK-RMSNorm, post-RoPE `(Q, K, V, Gate, selected)` tensors from `Qwen3.8-Flash-Next-UD-IQ1_S` across **L3** (early), **L23** (middle), **L43** (late; `24` Q / `2` KV = `12:1` GQA, `d = d_v = 256` with `64` RoPE + `192` NoPE) on strictly disjoint **Prompt A** (calibration) and **Prompt B** (held-out evaluation).
@@ -23,7 +23,11 @@ Several Batch 4, Batch 6, Batch 12–16 tracks proved sound mathematical bounds 
 | **Track 31B · Full Layer-47 continuation lightcone + Layer-1 PLE dedup + UAF fix** | **Verified & Shipped (ROCm + CUDA)** | **`0` diff bits**: ROCm `4×MI50` (`9acd0b517`, `863a10b4f`) **`UD-IQ4_XS` `PF595` clears 85% gate** (`248.84 -> 241.00 ms` / `2,468.9 tok/s <= 242.2 ms`), `UD-Q4_K_XL` `236.69 -> 228.04 ms` (`2,609.2 tok/s`); CUDA `2×RTX 3090` (`a0d44fd40`) **`-5.67 ms`** (`UD-IQ1_S`, `183.39 ms` / `3,244.4 tok/s`) & **`-6.50 ms`** (`UD-IQ1_M`, `219.86 ms` / `2,706.3 tok/s`); `MoEIntermediateShardPipeline` UAF fixed (`655c3d902`). |
 | **GDN Zero-`S_hist` / In-LDS WY Fusion + Quad-DPP WYState** | **Verified & Shipped (`9acd0b517`, `863a10b4f`)** | **`0` diff bits** (`64/64` exact on `4×MI50`), zero spills on `gfx906;gfx1100`, key contributor to the `-8.65 ms` `UD-Q4_K_XL` / `-7.84 ms` `UD-IQ4_XS` `PF595` prefill gain. |
 | **Tracks 34, 35 & 36 · Bit-exact CUDA codebook decode (`Q6_K` IMAD+PRMT, `IQ4`/`MXFP4` sign-gated `prmt.b32`, `4 KiB` `IQ1` LUT + 2-op signs)** | **Verified & Shipped on CUDA (`llaminar@a10e82b7e`)** | **`0` diff bits** (`64/64` exact, `ord==f7==f15==dyn`, `0B` spills across 65 CUDA TUs on `2×RTX 3090`): `UD-IQ1_S PF595` **`-1.01 ms`** (`188.11 ms` / `3,163.0 tok/s`), `M1` `8.26 -> 8.23 ms` (`121.44 tok/s`), `f7` `21.76 -> 21.68 ms/tx` (`184.52 tok/s`); `UD-IQ1_M PF595` **`-0.43 ms`** (`225.93 ms`), `M1` `8.62 -> 8.58 ms` (`116.61 tok/s`). |
-| **Phase 2A · Per-pool symmetric INT8 exact indexer screening** | **Strong Positive Signal on Trained QFN** | On real `16K` QFN (`L3/L23/L43`): **`86.7%–92.0%` of pools resolved exactly** (**`DefOut = 79.5–82.8%`, `DefIn = 7.2–9.3%`, `Ambig = 8.0–13.3%`**), cutting effective indexer HBM bandwidth **`2.6×–2.9×`** with **`0` diff bits** (raw INT4 fails with `100%` ambiguous due to `crest 2.7–3.1`). |
+| **Phase 2A (Tracks 50 & 53) + Track 56 · Per-pool INT8 (`sdot4`/`__dp4a`) exact screening & L1D/L2 schedule split** | **Verified & Shipped on BOTH CUDA (`3cea803b4`) & ROCm (`62d1bc9f8`)** | **`0` diff bits (`memcmp == 0`), `0B` spills**: **RTX 3090 (`sm_86`, 128 KB L1D)** Track 56 active-row sparse `b=32` beats `1.82×` model → **`1.96×` @ `64K M=512`** (`2,037.0 → 1,041.4 µs`, `M=1/8/16 = 1.93×/2.30×/1.80×`; total 1L TP2 QSA w/ `Sparse1RowTC` = **`1,771.5 µs`**). **MI50 (`gfx906`, 16 KB L1D)** confirms dense `b=32` obstruction (`0.44×`) AND discovers an **L1D/L2 cache-regime split**: 3-pass active-row sparse `b=32` thrashes 16 KB L1D (`0.93×`), while 1-pass fused `16×64 BF16` swizzled + `16-lane DPP` rowwise (`96%` L2-hot `pooled_keys`) hits **`1,000.69 µs` (`964 µs` raw = `1.84× / 1.91×` @ `64K M=512`, `16K 1.27×`, `32K 1.56×`, `49/49` tests PASS)**! |
+| **Track 57 · `V`-mean centering for lossy `INT8`/`INT4` `V` KV** | **Excluded from Default Bit-Exact FP16 KV (Policy Verdict)** | Per Track 57's own `fp32_cancellation` proof, even unquantized `(v - μ) + μ` breaks FP32 bit-identity (`1 - 2⁻²⁴` vs `1`, `0` vs `2⁻¹⁴`). Excluded from default FP16 KV; retained strictly for future opt-in quantized-KV modes certified via PyTorch/HF Frozen-History Full-Vocab KLD Panel. |
+| **Track 37 · Physical-26 `Q2_0` CUDA prefill overlay & `M15 → M16` monotonicity** | **Verified & Shipped on CUDA (`llaminar@a2231fbbb`)** | Both live bugs confirmed & fixed: `Q2_0` (`CB=26`) skips incompatible `Q4_0`-only `BK256` (`386` cells) & `16B/20B` async-staging (`30` cells) overlays, and `M15 → M16` `TensorCoreMma16` monotonicity enforced (`9/9` `CUDANativeQuantisedPrefillStaging` PASS). |
+| **Track 14 · Zero-AllGather greedy `ShardLocalArgmax` + 1-launch fused `LMHead+Argmax`** | **Verified & Shipped (ROCm + CUDA: `2b1ef7a67`, `62a1ae5ce`, `4a76941ed`, `b9b243fab`)** | **`0` diff bits**: cuts vocab AllGather `993 KB → 8 B` (`4×MI50`) / `496 KB → 8 B` (`2×RTX 3090`); 1-launch fused `Q8_0` (`217.8 µs / 775 GB/s`) & `Q6_K` (`180.3 µs / 723 GB/s`) `LMHead + ShardLocalArgmax` removes 14 HIP graph nodes/step (`-4.88 ms/step` combined `Q6_K` sharding + fusion!). |
+| **Track 29A · Off-CU Vega20 SDMA vs Shader Ring Push on `4×MI50` NUMA-1** | **Narrowed on Local `4×MI50` NUMA-1** | Bare-metal 4-GPU ring microbenchmarks on NUMA-1 measured AMD SDMA 4-GPU ring **`12.09 GB/s`** vs uncached Shader Ring Push **`14.18 GB/s/GPU`** (true hardware ceiling); shipped `peerPushStreamingRSAGFP32ViaFP16Kernel` already hits **`13.94 GB/s` (`98.2%` of ceiling, `+17%` faster than AMD SDMA!)**. |
 | **Track 4 & 38 · Exact IEEE-754 tile skips (`>17.33..81.33`) & rounding-cell skips (`BF16`/`FP16`/`SingleQ8`)** | **Refuted (Vacuous on QFN)** | Real QFN post-QK-RMSNorm logit spread `W` is **`16.9–24.9` median (`19.7–30.9` max)**. Across `47,232` tested tiles/layer: **`0.00%`** skipped at `>17.33`, `>21.5`, `>40.0`, `>81.33`, `BF16`, and `FP16`. Oracle single-head `SingleQ8` skips `2.6–13.9%` (`~0.0%` intersection across 6–12 shared GQA heads). |
 | **Track 38 · Tropical heavy/tail split + shifted `P_4(x)` tail proxy** | **Refuted on QFN** | At `τ = 12` (`P4_max = 0.0022–0.0045 > 10⁻³`, `P4_cert = 0.012–0.020`), `65.7–84.0%` of keys are heavy per head and the 12-head union is **`97.8–100.0%`** of all keys (`U₆ = 95.1–99.9%`). At `τ = 8`, `P4_max = 0.053–0.141` while `U₁₂ = 59.6–91.5%`. |
 | **Track 40 · Attention-sink Dobrushin damping, shared content query & 1-bit sign screen** | **Refuted on QFN** | Real QFN median `α(tok0) = 0.0045–0.0574` (`16K`) / `0.01–0.04` (`4K`), leaving `(1 - α) ≈ 0.90–0.99`. Real sibling dispersion `g = 16.2–22.8` (`0.0%` pass even for closest pair, `med err = 0.123–0.178`). 1-bit sign screen drops **`0.00%` keys** even with eval-set oracle rank-16 PCA. |
@@ -231,3 +235,76 @@ To prevent future tracks from calibrating bounds on synthetic low-rank or spiky 
    - The 12 Q heads sharing 1 KV head exhibit strong logit Pearson correlation (`0.626–0.845`) and `2.0×–3.8×` heavy-key union sharing (`|U|/(12K) = 0.27–0.51`), explaining why bit-exact `G=12` shared-KV kernels won `2.55×–3.79×` (prefill) and `1.37×` (TP1 verifier).
 4. **Spherical Lag-1 Locality (`cos = 0.74–0.82`) & Native QSA-2048 Mass Recall (`83%–97%`)**:
    - Consecutive `pooled_keys` have strong L2-spherical cosine similarity (just not L1-box compactness), favoring residual/quantized-delta or per-pool quantized exact screening over axis-aligned boxes, while accelerating native QSA-2048 directly beats replacing dense attention with low-rank/tree/sink surrogates.
+
+---
+
+## 7. Batch 17 & 18 Dual-GPU Empirical Verification — Phase 2A (`Tracks 50/53`), Track 56 L1D/L2 Split, Track 57 Policy Verdict & Track 37 Fixes (`llaminar@487e03b07..62d1bc9f8`)
+
+Following Batch 17 (Tracks 50–55) and Batch 18 (Tracks 56–57), we implemented, verified at **strict `0` differing bits (`memcmp == 0`)**, and benchmarked end-to-end Phase 2A (`int8x4` `sdot4`/`__dp4a`) per-pool exact screening + Track 56 cross-row ambiguity refinement across **BOTH** shipping GPU architectures: **AMD Instinct MI50 (`gfx906`, 60 CUs, 16 KiB L1D/CU, 4 MiB L2)** and **NVIDIA GeForce RTX 3090 (`sm_86`, 82 SMs, 128 KiB L1D/SM, 6 MiB L2)** (`llaminar@487e03b07`, `fb7471783`, `ef064af41`, `3cea803b4`, `62d1bc9f8`).
+
+### 7.1 Verified Bit-Exact Phase 2A + Track 56 Dual-GPU Performance (`memcmp == 0`, `0B` Spills)
+
+#### AMD MI50 `GPU[0]` (`gfx906`, HIP-Graph Captured, `llaminar@62d1bc9f8`, `PRIV = 0` on `gfx906;gfx1100`, `49/49` Tests & 10 Adversarial Witnesses A–J PASS)
+
+| Context | `M` | FP32 Indexer (`µs`) | Phase 2A v1 (`487e03b07`, `µs`) | **Phase 2A v2 (`62d1bc9f8`, `µs`)** | **Speedup vs FP32** | **Speedup vs v1** | Parity |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| `16K` | `512` | `631.38` | `~674` (`0.95×`) | **`495.67`** | **`1.27×`** | **`1.36×`** | **`0` diff bits** |
+| `32K` | `512` | `1,064.69` | `~933` (`1.14×`) | **`684.23`** | **`1.56×`** | **`1.36×`** | **`0` diff bits** |
+| `64K` | `512` | `1,840.78` | `~1,484` (`1.24×`) | **`1,000.69`** *(964 µs raw kernel)* | **`1.84×`** *(`1.91×` raw)* | **`1.48×` (`-483 µs/L`)** | **`0` diff bits** |
+| `32K` | `1 / 8 / 16` | `91.59 / 147.19 / 152.19` | — | **`67.86 / 111.19 / 135.08`** | **`1.35× / 1.32× / 1.13×`** | Parity retained | **`0` diff bits** |
+| `64K` | `1 / 8 / 16` | `118.56 / 199.21 / 202.08` | — | **`85.57 / 130.81 / 162.90`** | **`1.39× / 1.52× / 1.24×`** | Parity retained | **`0` diff bits** |
+
+- Across 12 QSA layers at `64K M=512`, the MI50 indexer dropped from **`209.31 ms`** (pre-`211212dda`) → `22.64 ms` (`211212dda` FP32 tiled) → `17.81 ms` (`487e03b07` Phase 2A v1) → **`12.01 ms`** (`62d1bc9f8` Phase 2A v2 — **`17.4×`** cumulative over original FP32!).
+
+#### NVIDIA RTX 3090 (`sm_86`, TP2 `12Q/1KV`, CUDA-Graph Captured, `llaminar@ef064af41` + `3cea803b4`, `0B` Spills, `20/20` Release & `31/31` Integration PASS)
+
+| Shape (`64K`, 1 Layer) | FP32 Tiled Indexer (`µs`) | **Phase 2A `__dp4a` + Track 56 (`µs`)** | **Indexer Speedup** | Sparse FA2 (`Sparse1RowTC` @512) | **Total 1L QSA (`µs`)** | Parity |
+|---|---:|---:|---:|---:|---:|---|
+| `64K M=1` | `71.7` | **`37.1`** | **`1.93×`** | `13.7` | **`50.8`** | **`0` diff bits** |
+| `64K M=8` | `125.6` | **`54.7`** | **`2.30×`** | `50.0` | **`104.6`** | **`0` diff bits** |
+| `64K M=16` | `128.1` | **`71.1`** | **`1.80×`** | `84.0` | **`155.1`** | **`0` diff bits** |
+| `64K M=512` | `2,037.0` | **`1,041.4`** | **`1.96×`** *(beats `1.82×` model!)* | **`730.1`** *(`>7×` TC)* | **`1,771.5`** | **`0` diff bits** |
+
+### 7.2 Empirical Track 56 `(I, |U|, H, u, a, S_b)` Telemetry Across `16K / 32K / 64K` (`M = 512`)
+
+#### AMD MI50 Telemetry (16 Contiguous 32-Row Tiles, 9-Bit Dual `(lo16, hi16)` Screening)
+
+| Regime | `DefOut` | `DefIn` | `Ambig` | `I` | `\|U\|` (`u_32`) | `H` (`a`) | `avg_m` | `singleton%` | `S_b / I` (`b = 1 / 2 / 4 / 8 / 16 / 32`) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `16K` (`qRho=0.85`) | `76.94%` | `6.25%` | `16.82%` | `64,576` | `58,742 (0.910)` | `347,046 (0.168)` | `5.91` | `9.3%` | `5.374 / 4.152 / 3.074 / 2.184 / 1.473 / 0.910` |
+| `32K` (`qRho=0.85`) | `87.18%` | `2.71%` | `10.11%` | `130,112` | `98,647 (0.758)` | `420,832 (0.101)` | `4.27` | `19.0%` | `3.234 / 2.542 / 1.943 / 1.464 / 1.089 / 0.758` |
+| `64K` (`qRho=0.85`) | `92.95%` | `1.14%` | `5.90%` | `261,184` | `149,361 (0.572)` | `493,389 (0.059)` | `3.30` | `27.8%` | `1.889 / 1.500 / 1.178 / 0.929 / 0.739 / 0.572` |
+| `64K` (`qRho=0.79` T56) | `92.96%` | `1.14%` | `5.89%` | `261,184` | `167,750 (0.642)` | `492,408 (0.059)` | `2.94` | `30.5%` | `1.885 / 1.558 / 1.268 / 1.033 / 0.837 / 0.642` |
+
+#### NVIDIA RTX 3090 Telemetry (`M = 512`, `b = 32`, `3cea803b4`)
+
+| Horizon | `I` | `\|U\|` (`u_32`) | `H` (`a`) | `S_32` (`32·\|U\| / H` dense-vs-sparse ratio) |
+|---|---:|---:|---:|---:|
+| `16K` | `63,488` | `58,610 (0.923)` | `471,383 (0.232)` | `8.04×` |
+| `32K` | `129,024` | `100,711 (0.781)` | `534,895 (0.130)` | `5.31×` |
+| `64K` | `260,096` | `155,408 (0.598)` | `591,828 (0.071)` | `3.81×` |
+
+### 7.3 Architectural Discovery — The L1D/L2 Cache-Regime Split on Track 56 (`sm_86` vs `gfx906`)
+
+Executing Track 56's complete Step-3 schedule showdown on **MI50 (`gfx906`, `64K M=512`, all `0` diff bits)** confirmed Track 56's dense `b=32` obstruction theorem **and** uncovered an unexpected hardware-cache split between `sm_86` and `gfx906`:
+
+| MI50 `64K M=512` Schedule | Refine+Select (`µs`) | Full E2E (`µs`) | vs FP32 (`1,841 µs`) | Root Cause on MI50 (`16 KiB` L1D / `4 MiB` L2) |
+|---|---:|---:|---:|---|
+| Whole Dense `b=32` (`D4`) | — | `4,211.72` | `0.44×` | **Confirms Track 56 obstruction theorem (`32\|U\| ≫ H`)!** |
+| Dense Sub-Tiles `b=4 / 8 / 16` (`D1..D3`) | — | `1,869 / 2,210 / 3,013` | `0.98× / 0.83× / 0.61×` | Strictly slower than sparse & fused rowwise. |
+| 3-Pass Active-Row Sparse `b=32` (CUDA `3cea803b4` port, L2-`Q`) | `~1,198` | `~1,980` | `0.93×` | `32` rows of `Q` (`64 KiB`) fit RTX 3090's **128 KiB L1D**, but thrash MI50's **16 KiB L1D** (`1.01 GB` `Q` traffic) + 3-pass `p.scores` (`33.5 MB` extra read + `493K` scattered 4B RMWs across `64 KiB` stride + `309 µs` separate select)! |
+| 3-Pass Active-Row Sparse `b=8` (LDS-`Q` + LDS-`K`) | `~1,627` | `~2,426` | `0.76×` | Removes `Q` L1D thrash (`16 KiB` LDS), but still pays 3-pass `p.scores` + scattered RMWs + separate select. |
+| Fused 1-Pass Rowwise `b=1` (`487e03b07` v1) | `712.45` | `1,483.96` | `1.24×` | Zero `p.scores` writeback, `2 KiB` LDS `Q`, `pooled_keys` already **96% L2-hot** across 180 concurrent CTAs (`L2-hot` vs `real` delta was only `19–21 µs`!). |
+| **Phase 2A v2 (`16×64 BF16` Swizzled + `16L DPP` Rowwise, `62d1bc9f8`)** | **`468.39`** | **`1,000.69`** *(964 µs raw)* | **`1.84×`** *(`1.91×` raw)* | **MI50 Pareto optimum**: swizzled `ky = (by + bx·7) % gy` eliminates `-183 µs` `64 KiB` HBM2/L2 aliasing (`734 → 454 µs` screen), branchless directed-rounding BF16 + 10-bit dual histogram + `DefIn` skip + 16-lane zero-`ds_bpermute` DPP exact `4+5+4+1` refine (`712 → 468 µs`) keeps `pooled_keys` 96% L2-hot without thrashing 16 KiB L1D! |
+
+> **Actionable Roofline Refinement for Future Tracks**: Track 56's `(u, a)` schedule law accurately predicts **RTX 3090 (`128 KiB` L1D → `1.96×` active-row sparse `b=32`)**, whereas MI50 (`16 KiB` L1D, `4 MiB` shared L2) sits in a **second cache regime**: `B_q · d_idx · 4 B` (`64 KiB` at `B_q = 32`) exceeds L1D while concurrent row CTAs keep `pooled_keys` 96% L2-hot (`21 µs` HBM delta), making **1-pass fused rowwise (`O_3pass = 0`) + swizzled screen + 16-lane DPP refine** (`1.84× / 1.91×`) strictly dominate 3-pass active-row sparse (`0.93×`)! Future GPU schedule theorems should explicitly include the **`B_q · d · 4 ≤ L1D_cap`** residency gate and the **3-pass score-materialization tax (`2·B_q·I·4 B` + scattered RMWs)**.
+
+### 7.4 Track 57 Policy Verdict, Track 37 & Track 14 Shipped Wins, Track 29A Ceiling & Updated Production Baselines
+
+- **Track 57 (`V`-Mean Centering for Quantized KV — Policy Verdict)**: Excluded from Llaminar's default bit-exact FP16 KV path because Track 57's own Theorem `fp32_cancellation` proves even unquantized `(v - μ) + μ` breaks FP32 bit-identity (`1 - 2⁻²⁴` vs `1`, `0` vs `2⁻¹⁴`) and its bandwidth gains require lossy `INT8`/`INT4` `V` quantization. Retained strictly for a future explicit opt-in quantized-KV mode certified on the PyTorch/HF Frozen-History Full-Vocab KLD Panel.
+- **Track 37 (`llaminar@a2231fbbb` — Verified & Shipped on CUDA)**: Confirmed and repaired both live CUDA dispatch defects (`Q2_0` physical codebook `26` skipping incompatible `Q4_0`-only `BK256` [`386` cells] and `16B/20B` async-staging [`30` cells] overlays, plus `M15 → M16` `TensorCoreMma16` monotonicity; `9/9` `CUDANativeQuantisedPrefillStaging` PASS).
+- **Track 14 (`llaminar@2b1ef7a67`, `62a1ae5ce`, `4a76941ed`, `b9b243fab` — Verified & Shipped on ROCm & CUDA)**: Zero-AllGather greedy `ShardLocalArgmaxStage` cuts vocab AllGather from `993 KiB → 8 B` (`4×MI50`) / `496 KiB → 8 B` (`2×RTX 3090`), and 1-launch fused `Q8_0` (`217.8 µs / 775.3 GB/s`) & `Q6_K` (`180.3 µs / 723 GB/s`) `LMHead + ShardLocalArgmax` removes 14 HIP graph nodes/step (`-4.88 ms/step` combined with `0751fbca2` `VocabularySharded` default fix!).
+- **Track 29A (`4×MI50` NUMA-1 Transport Ceiling)**: Bare-metal 4-GPU ring microbenchmarks on NUMA-1 measured AMD SDMA 4-GPU ring at **`12.09 GB/s`** vs uncached Shader Ring Push at **`14.18 GB/s/GPU`** (true hardware ceiling); shipped `peerPushStreamingRSAGFP32ViaFP16Kernel` already achieves **`13.94 GB/s` (`98.2%` of ceiling, `+17%` faster than AMD SDMA)**.
+- **Updated Certified E2E Production Baselines (`llaminar@62d1bc9f8`, `compat = 0`, `0B` Spills, `0` Diff Bits)**:
+  - **`4×MI50 TP=4` (`gfx906`)**: `UD-Q4_K_XL` **`PF595 = 226.13 ms` (`2,631.3 tok/s` — CLEARS `<= 226.3 ms` 85% gate!)**, **`62K` unified `= 25,080.4 ms` (`2,454.0 tok/s`, `-17.86 s` / `1.71×`)**, `fixed7 = 18.762 ms/step`; `UD-IQ4_XS` **`PF595 = 240.13 ms` (`2,477.8 tok/s` — CLEARS `<= 242.2 ms` gate!)**, `fixed7 = 19.294 ms/step` (`255.16 tok/s`, `-8.241 ms/step` / `+89.14 tok/s`). All 5 local QFN GGUF mixes admitted with full megakernel fusion (`238–240` nodes, `compat = 0`).
+  - **`2×RTX 3090 TP=2` (`sm_86`, `384/384` `no-mtp == ord == f7 == f15 == dyn`)**: `UD-IQ1_S` `PF595 = 184.12 ms` (`--no-mtp`), `M1 = 7.95 ms` (`-n 64`) / `8.08 ms` (`-n 384`), `f7 = 20.42 ms/tx` (`177.4 tok/s`), `dyn15 = 207.03 tok/s`; `UD-IQ1_M` `PF595 = 187.90 ms` (`--no-mtp`, `-43.9 ms` vs W2), `M1 = 8.32 / 8.42 ms`, `f7 = 20.81 ms/tx` (`200.6 tok/s`), `dyn15 = 215.52 tok/s`.
