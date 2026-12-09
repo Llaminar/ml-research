@@ -613,3 +613,82 @@ Hardware counters on idle `MI50 GPU[1]` (`PCI 0000:8c:00.0`, 60 CUs) **refute th
   - **`UD-IQ1_S`:** `M=1` **`7.197 ms/tok` (`138.94 t/s`, PASS `≤7.25`)** | `PF595` **`173.36 ms` (`3,432.2 t/s`, `-6.18`)** | **`PF16K` `4,959.95 ms` (`3,526.2 t/s`, `-491.25 ms, 1.099×`!!)** | **`f7` `15.865 ms/tx` (`230.52 t/s`, `-1.146`)** | **`f15` `24.255 ms/tx` (`168.42 t/s`, `-1.451`)** | **`dyn15` `14.788 ms/tx` (`244.97 t/s`, `-1.084`)**.
   - **`UD-IQ1_M`:** `M=1` **`7.350 ms/tok` (`136.06 t/s`, PASS `≤7.45`)** | `PF595` **`175.75 ms` (`3,385.5 t/s`, `-7.03`)** | **`f7` `15.927 ms/tx` (`267.90 t/s`, `-1.191`)** | **`f15` `24.348 ms/tx` (`202.20 t/s`, `-1.484`)** | **`dyn15` `14.421 ms/tx` (`263.65 t/s`, `-1.106`)**.
 - **Active follow-up wave:** Closing the remaining `9.2–11.0 ms` `4×MI50 PF595` gap on `UD-IQ1_M`/`UD-IQ1_S` (`QSA Pre Overlay-A` + `GDN C2 192/180` + `GDN_WY`/`HCFFN` subphase audit) and parallel `2×RTX 3090` `PF595` (`173→138 ms`) + `GV_HCFFN P3-M6` (`P2a ShGU32` split + `P3a` gap).
+
+---
+
+## 8. Batch 19 (`Tracks 58–61`) Dual-GPU Empirical Verification, Live QFN `λ_h(t)` Spectrum & Hardware Floor Proofs (`llaminar@3628f0719`, `2026-12-09 11:16Z`)
+
+Direct empirical verification of **Batch 19 (Tracks 58–61, `ml-research@bc1aeeb`)** on **AMD Instinct MI50 (`gfx906`, `60 CUs`, `16 KiB` L1D, confirmed `8 MiB` L2 via `rocminfo`)** and **NVIDIA GeForce RTX 3090 (`sm_86`, `82 SMs`, `128 KiB` L1D, `6 MiB` L2)** against `Llaminar/llaminar` `3628f0719`. All benchmarked candidates preserved `0B` register spills and strict `0`-diff-bit (`memcmp == 0`) parity where applicable.
+
+### 8.1 Track 58 (`QFNIndexerDynamicRefineAndL2Cache.lean`) — Dual-GPU MI50 & RTX 3090 Verification
+
+- **Pre-Check (Already Shipped):** `emitPoolQ8Record` (`src/v2/kernels/qwen4exp/QwenSparseGPU.cuh:176-221`) **already** computes and stores the exact outward-rounded residual `‖e_k‖₂` (`residual_l2_hi`) inside the `136 B` `QwenSparsePoolQ8Record` (not the `√3×` box diagonal). Both `1,024`-bin rotated (ROCm) and `2,048`-bin dual-cutoff (CUDA) histograms plus `dyn_tL` and `DefIn` bypass are already shipped.
+- **Track 58A-(a) — Descending-`hi` Bucket Visiting + Live `dyn_tL` Suffix Stop → `NO-GO` (ROCm & CUDA):**
+  - **MI50 `GPU[1]` (`64K, M=512`, `screen16x64 = 465.4 µs/L = 5.59 ms/12L`):**
+    - `qfn_cal_unif` (`def=162, ref=927`): `m0_ship [0-DIFF]` **`568.2 µs/L (6.82 ms/12L)`** | `m1_fp32cut` `570.2 (+0.02 ms)` | `m2_2band_desc` `601.3 (+0.40 ms, 0.945×)` | `m3_bkt64_b128` (`ref 927→628`, `skip=316`, occ `3→2`) **`717.8 (+1.80 ms/12L, 0.792×)`** | `m4_bkt64_b64` `810.6 (+2.91 ms)`.
+    - `qfn_cal_recency` (`ref=1,109`): `m0 568.5` → `m2 612.8 (+0.53 ms)` | `m3 (skip=294)` **`765.6 (+2.37 ms/12L)`**.
+    - `uncorr_gauss` (`ref=826`): `m0 549.4` → `m2 589.1 (+0.48 ms)` | `m3 (skip=257)` **`725.8 (+2.12 ms/12L)`**.
+    - `high_amb_spike` (`ref=1,907`): `m0 783.7` → `m2 [0-DIFF] 745.8 (-0.46 ms)` | `m3 943.1 (+1.91 ms)`.
+    - *Root cause:* All `927` FP32 refinements cost only `~184 µs/L (2.21 ms/12L)`; skipping `~33%` caps ideal zero-overhead savings at `~-0.72 ms/12L`, swamped by global scatter/gather, extra compactions, `3→2` occupancy drop, and bitonic sorting.
+  - **RTX 3090 `GPU 0` (`64K, M=512`, `screenImma32x64 = 108.5–113.7 µs/L = 1.30–1.36 ms/12L`):**
+    - `qfn_cal_unif` (`ref=913`): `m0_ship` **`400.4 µs/L (4.80 ms/12L)`** | `m1` `399.4 (-0.01 ms)` | `m2` `429.1 (+0.34 ms)` | `m3_bkt64_b128 [0-DIFF]` (`skip=116`) `374.8 (-0.31 ms/12L, 1.068×)` | `m4` `403.5 (+0.04 ms)`.
+    - `qfn_cal_recency` (`ref=1,099`): `m0 398.3` → `m3 (skip=356)` `389.1 (-0.11 ms/12L)`; `uncorr_gauss`: `364.5` → `360.4 (-0.05 ms/12L)`.
+    - *Long-context reversal:* `m3` flips to **regression** at `131K` (`508.9 → 516.1 µs/L, +0.09 ms/12L`) and `262K` (`711.7 → 801.7 µs/L`, **`+1.08 ms/12L`**).
+- **Track 58A-(b) — Unanimous 16-Lane 4-Head Early Exit (`m=1,2,3` w/ `γ₁₄`) → Provably `NO-GO` (ROCm & CUDA):**
+  - Measured **impossible zero-cost, zero-storage oracles** (`m5_oracle_1head`: skips 75% of all dots `h=1..3`; `m6_oracle_2head`: skips 50%):
+    - **MI50 (`64K, M=512`):** `m5_oracle_1head = -0.43..-0.74 ms/12L` (`568.2 → 511.8 µs/L, 1.110×`); `m6_oracle_2head = -0.30..-0.40 ms/12L`. Realistic `~18%` dot skip caps at **`≤ -0.17 ms/12L`**.
+    - **RTX 3090 (`64K, M=512`):** `m5_oracle_1head = -1.06..-1.28 ms/12L` (`400.4 → 294.9 µs/L, 1.358×`); `m6_oracle_2head = -0.79..-0.97 ms/12L`. Realistic `~18%` dot skip caps at **`≤ -0.31 ms/12L`**.
+  - *Hardware confirmation of Track 58's own roofline (`max(L, mD+C) ≈ L`):* the `512 B` FP32 key load is shared across all 4 heads, and storing/reading 4 per-head upper bounds (`+67 MB` at `64K`) or re-reading Q8 keys costs `+0.9..1.5 ms/12L` — strictly net-negative on both GPUs.
+- **Track 58B — `128K–262K` L2 Key-Spill Cliff & Joint `Q8+FP32` Key Striping → `NO-GO` through `262K`:**
+
+| Context (`M=512`) | FP32 Keys | MI50 `Screen` (`µs/L`, L2 hit) | MI50 `Refine` (`qfn_cal` / `uncorr`, L2 hit) | MI50 `12L` Total | RTX 3090 `Screen` (`µs/L`) | RTX 3090 `Refine` (`qfn_cal` / `uncorr`) | RTX 3090 `12L` Total |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **`16K`** | `2.1 MiB` | `169.9` (`67.9%`) | `357.8 / 343.7` (`85.1% / 88.5%`) | `6.72 / 6.54 ms` | `41.0` | `267.3 / 249.9` | `3.85 / 3.64 ms` |
+| **`32K`** | `4.1 MiB` | `279.5` | `450.4 / 433.4` | `9.15 / 8.96 ms` | `64.5` | `317.4 / 301.1` | `4.73 / 4.52 ms` |
+| **`64K`** | `8.1 MiB` | `533.0` (`54.6%`) | `569.6 / 549.3` (`68.8% / 57.3%`) | `13.62 / 13.37 ms` | `109.6` | `389.1 / 363.5` | `6.13 / 5.82 ms` |
+| **`131K`** | `16.1 MiB` | `908.0` (`21.7%`) | `805.4 / 768.0` (`53.8% / 33.3%`) | `20.95 / 20.28 ms` | `205.8` | `508.9 / 477.2` | `8.72 / 8.34 ms` |
+| **`262K`** | `32.1 MiB` | `1,724.3` (`9.3%`) | `1,193.3 / 1,147.7` (`40.9% / 14.8%`) | `35.40 / 34.89 ms` | `399.4` | `711.7 / 679.9` | `13.48 / 13.09 ms` |
+
+  - **Zero wall-clock L2 cliff through `262K` on either GPU:** `Screen` is already K-chunk tiled (`ns/pool` actually drops `40.2 → 26.3` MI50, `9.7 → 6.08` RTX 3090) and `~85%` VALU/LDS-bound; `Refine` scales sublinearly (`3.33×` MI50 / `2.66×` RTX 3090 across `16×` context). Even as L2 hit drops `88.5% → 14.8%` at `262K`, extra FP32-key HBM reads hide behind `269 MB` `p.scores` streaming (`uncorr_gauss` stays slightly faster than `qfn_cal_unif`). Joint `w=8,192` striping (`S=6..8`) still materializes `16.8 MB > L2` of `p.scores` per stripe while multiplying `Refine` passes `6–8×` plus summary merges (`~+400–600 µs/L`).
+  - *(Adjacent MI50 `0-ULP` cleanup probed & held sub-bar: `Swz7_BCF` bank-conflict-free `sQ+sK` + `R4_rot_u4_2048` saves `-0.50 ms` @16K, `-0.73 ms` @64K [`-1.54 ms` PoT `cap=16384`], `-1.08 ms` @131K, `-1.92 ms` @262K.)*
+
+### 8.2 Track 59 (`QFNLongContextL2SchedulingAndAQ8.lean`) — Contiguous CTA Audit & Opt-In Hybrid KV
+
+- **Track 59A (Contiguous-Request Passive-L2 CTA Scheduling) → Already Satisfied:** Both `ROCmQwenSparseAttention.hip:924-959` (`dim3(numKvGroups, persRows)`, `W=240` contiguous rows) and `CUDAQwenSparseAttention.cu:919-924` execute a single request's `QwenSparseReplay` contiguously whole-request-at-a-time (`0` cross-request round-robin interleaving).
+- **Track 59B (Opt-In `AQ8` `524 B` & Split `RoPE-64 FP16 + NoPE-192 INT8` `592 B`) → Held (Opt-In Quantized KV Only):** Excluded from default bit-exact FP16 KV (per Track 59's own `0x3e800000 → 0` bit-identity obstruction); reserved for future explicit opt-in `131K–262K` / `B ≥ 2` quantized-KV mode certified via PyTorch/HF Frozen-History Full-Vocab KLD.
+
+### 8.3 Track 60 (`GDNDeferredWYAndWaveTailScheduling.lean`) — Dual-GPU MI50 & RTX 3090 Verification
+
+- **Track 60B (`3:1` Shared-`K` `Q/K` Gram Fusion, QFN `H_k=16, H_v=48`) → ALREADY SHIPPED on BOTH Backends; In-CTA Fusion Rejected (`NO-GO`):**
+  - **ROCm MI50 `GPU[0]` (`ROCmRetainedPrefillGDNCommon.hip.inc` `phase6a0WYGram`):** Already shares `3:1` `Q/K` Gram (`nk * nc * 3` tasks):
+    - `TP=4 M=512`: `P6a0_unshared 46.72` → **`P6a0_shipped 23.68 µs/L (0.852 ms/36L, 27.28 ms @16K, 1.97× — -0.829 ms/36L / -26.54 ms @16K ALREADY BANKED)`** (`P6a1 = 2.903 ms`, `P6b = 5.898 ms`, `FULL_WY = 9.141 ms/36L`).
+    - `TP=1 M=512`: `145.76` → **`51.68 µs/L (1.860 ms/36L, 2.82× — -3.387 ms/36L / -108.38 ms @16K ALREADY BANKED)`**.
+    - In-CTA `ProtoA_Fused3to1_P6a` (`0-ULP`, `0B` spills, `38 KB` LDS → `1 CTA/CU`, `133` VGPR): **`212.64` vs `104.32 µs/L` → `+3.900 ms/36L (+124.78 ms @16K)` REGRESSION at TP=4** (`+12.851 ms/36L` at TP=1).
+  - **CUDA RTX 3090 `GPU 0` (`CUDARetainedPrefillGDN.cuh:831-944` `dedup_qk`):** Already shares `3:1` `Q/K` Gram into L2-hot `attn_output` (`%globaltimer` X-ray matches `nsys` `49.45 ms` within `<0.4%`):
+    - `P6a_0_dedupQK` is only **`10.53 µs/L (0.379 ms/36L, 1.0%)` at `M=512`** and **`7.17 µs/L (0.258 ms/36L)` at `M=83`** (`P4_QKV+Z||AB = 15.45 ms`, `P6b_WYStateOut = 4.11 ms`, `P6a_WYPrep = 2.60 ms`).
+    - Standalone `0-ULP` `0B`-spill lab (`22.8 KiB <= 48 KiB` SMEM): `TP=2` in-CTA `V2a_InCTA3to1` **regressed `+12.29 µs/L (+0.442 ms/36L, +14.16 ms @16K)` at `M=512`** and **`+48.13 µs/L (+1.733 ms/36L)` at `M=83`** (serializing 3 distinct `(λ, β)` passes on `64`/`16` CTAs starves `18`/`66` SMs vs `192`/`48` tasks). `V3_DedupQK+FastLinv` (`4×`-ILP `0-ULP` `L_inv`) gains only `-0.111 ms` `C1` / `-0.037 ms` `C2`. *(Side note: `P6b_WYStateOut` `96`-slice tail on TP=2 has `~-1.1..-1.3 ms PF595 / ~-35..-40 ms PF16K` long-context potential.)*
+- **Track 60A (`Prefill_GDN C2 M=83`, `192/180` `k=2..4` Subtile Split) → `NO-GO` (MI50):**
+  - Only `P4` (`Q6_K` & `Q5+Q6` `32×64K2`: `120+72=192` tiles) hits `192/180` (`ab` already packs on idle CTAs `12..179`).
+  - Measured `180` vs `192` actual wave-2 waste: **`Q6_K` (`UD-IQ4_XS`): `~0.00 ms` (`-0.076 ms`)** (the 12 tail tiles cover only 19 live rows `m=64..82`!); **`Q5+Q6` (`UD-IQ1_M/S`): `0.594 ms/36L`** (`16.51 µs/L`).
+  - All `0-ULP` N-subtile splits **regressed** (halved coalescing/B-reuse): `Q6_K P4 k=2 (32×32) +0.939 ms/36L (0.86×)`, `k=4 (32×16) +3.640 ms (0.62×)`, `Q8_0 P4 k=2 +1.428 ms (0.73×)`, `Q8_0 P7 k=2 +0.703 ms (0.70×)`. K-split (`sk=2..4`, non-`0-ULP`) nets `≤ ~0.1 ms` after split-K reduce+barrier.
+- **Track 60C (`GDNRestore` + Snapshot-Write in `f7`/`f15`) → Definitive `NO-GO` (ROCm & CUDA):**
+  - **ROCm `4×MI50`:** Shipped `rocm_gdn_dense_compact_accepted_prefix_batched_vector4` takes only **`89.4–92.0 µs/step`** (`+6.9 µs` publish) in `rocprofv3`; cold-L2 `56.62 MB` R+W takes `96.3 µs (a=0, 588 GB/s)` to `109.8 µs (a=7, 544 GB/s)` (all 7 serial rank-1 replays add only `+13.4 µs = 1.9 µs/replay`!). In-kernel `GDNCompact{8,16}Fast` snapshot-write (`36L` captured graph): `cp0` is hidden on idle waves `12..15` (`-12.0 µs`), Leaf-Store Elimination suppresses `cp_final`, leaving `TOTAL_SNAP = +53.0 µs (f7)` / `+86.6 µs (f15)`. Subtracting the irreducible `28.31 MB` final state write leaves **`≤ 0.10–0.15 ms/step`** removable headroom under strict `0-ULP` (where WY-commit is excluded by Track 60's `1-ULP` witness).
+  - **CUDA `2×RTX 3090`:** Landed 1-launch `cudaGroupedVerifierGDNRestoreBatchedKernel` (`dda44061c`) takes only **`151.3 µs/tx (f7)` / `152.7 µs/tx (f15)`** against the `142–150 µs/tx` pure GDDR6X byte floor (`113.25 MB` `S` R+W + `4.42 MB` conv + deltas → **`94–99%` GDDR6X roofline, `~820+ GB/s`**!). In-kernel `GV_GDN` snapshot probe: `compactDelta` (`0.20 MB/L`, skipping `1.57 MB/L` full `S` write-back) is **`-0.037 ms/tx` faster at `M=8`** and `+0.037 ms/tx` at `M=16` → **`≤ 0.04 ms/tx`** total removable ceiling.
+
+### 8.4 Track 61B (`GDNMultiLayerL2BypassAndStatePrecision.lean`) — Live Trained-QFN `λ_h(t)` Spectrum & State R+W Ceiling (`Hard NO-GO`)
+
+- **Real Live Trained-QFN `λ_h(t)` Decay Spectrum** (`UD-Q4_K_XL` `prompt595.txt`, `LLAMINAR_STAGE_DUMP_TYPES=GDN_RECURRENCE`: **`595` tokens × `36L` × `48` value heads = `1,028,160` live samples**; static FP32 `ssm_a` & `dt_bias` verified byte-identical between `UD-Q4_K_XL` and `UD-IQ1_S`):
+  - **All `1,028,160` live samples:** `min = 0.0000`, `p10 = 0.1719`, `p50 = 0.9745`, `p90 = 0.9999`, `max = 1.0000` | `≤ 0.5`: `16.51%` | `≤ 0.9`: `34.51%` | `≥ 0.99`: `40.18%` | `≥ 0.999`: `21.03%`.
+  - **Per-head median (`1,728` heads):** `p10 = 0.1724`, `p50 = 0.9766`, `p90 = 0.9999` | `≤ 0.5`: `266 (15.4%)` | `≤ 0.9`: `560 (32.4%)` | `≥ 0.99`: `703 (40.7%)` | `≥ 0.999`: `366 (21.2%)` (`W_{1e-4}` horizon: `p10 = 5.2`, `p50 = 389.4`, `p90 = 84,594` tokens; `46.9% ≥ 512`).
+  - **Per-head worst-case max over `595` tokens (`1,728` heads):** `≤ 0.9`: `195 (11.3%)` | **`≥ 0.99`: `1,234 (71.4%)`** | **`≥ 0.999`: `744 (43.1%)`**. Strongly depth-bimodal (`L0`: `33/48 ≤ 0.9`; post-QSA `L16`/`L32`: `33/48 ≥ 0.99`, `13–16/48 ≥ 0.999`).
+- **MI50 `36L` TP=4 FP32 State R+W Ceiling (`56.62 MB`, `12` heads/GPU):**
+  - Standalone `36L` FP32 state R+W (`12/12` heads): **`0.120 ms` (`119.84 µs`, `472.5 GB/s`)**; fused `M=1` recurrence: **`0.084 ms` (`675 GB/s`)** cold vs `0.069 ms` L2-hot (`HBM_state_RW = 0.015 ms`); `f7`/`f15` `P6a` HBM state-read delta vs L2-hot: **`0.004 ms` (`3.52 µs`)**.
+  - **Verdict (`Hard NO-GO`):** Both high slow-head share (`71.4%` worst-case `≥ 0.99`) and tiny total HBM state cost (`0.084–0.120 ms/step`) leave zero economical payoff for lossy state quantization on TP=4.
+
+### 8.5 Empirical Hardware Floor Proofs (`2×RTX 3090`) & `4×MI50` `Q2_0` 1-ULP MoE Router Cascade Discovery
+
+- **`2×RTX 3090` MTP `f15` Silicon Floor (`nsys`, `UD-IQ1_S`, `24.22 ms/tx` total):** `48L GV_HCFFN = 7.586 ms/tx` (`158.0 µs/L`, `~670 GB/s` DRAM floor; real moderate-skew `158 µs/L` vs synthetic uniform `204 µs/L` caused `P3-M6` `-10..-15 µs/L` X-ray wins to compress to `-0.135 / -0.159 ms/tx` E2E — stopped cleanly) + `LMHead Q6_K = 4.647 ms` (`98.8%` peak) + `PeerPush = 4.331 ms` (PCIe4 PXB wire floor) + `15× M1 draft = 3.585 ms` + `36L GV_GDN = 3.412 ms` + `12L QSA = 1.150 ms`.
+- **`2×RTX 3090` `PF595` `350W` TDP Boost-Clock Floor (`nsys`, `UD-IQ1_M`, `172.6 ms`):** `GDN<9> = 49.45 ms (28.0%)` + `HCFFN = 77.09 ms (43.8%)` + `PeerPush = 24.34 ms (14.1%` PCIe wire) + `QSA/Attn/PLE = 20.18 ms`. Sustained `175 ms` all-layer execution hits the `350W` TDP boost-clock wall: `-9.5 ms` of verified `0-ULP` cold microbench wins (`PF-M3v4`) compressed to **`-1.71 ms` (`UD-IQ1_S`, `172.04 ms`) / `-2.31 ms` (`UD-IQ1_M`, `172.84 ms`)** E2E — true DRAM-byte cuts transferred (`-2.25 ms`), while stall-hiding gains were clawed back by boost-clock throttling.
+- **`4×MI50` `Q2_0` Double-Penalty & 1-ULP `fmaf` MoE Router Cascade Discovery:**
+  - Root-caused `100%` of the remaining `+16–17 ms` `UD-IQ1_M/S` vs `UD-IQ4_XS` `PF595` gap: raw GGUF `Q2_0` `64`-elem source-block alignment forced `Fr=640` onto unequal `[128, 128, 192, 192]` (`bpr = 4, 6`) on `46–48/48` layers, creating both a `+20%` `Fr=192` AllReduce straggler AND dropping all 4 GPUs out of `ROCmRetainedPrefillHCFFN` `DualOut` (`bpr == 5` guard).
+  - Generalizing `DualOut` to `bpr <= 6` uncovered a **latent `fmaf` vs `mul+add` 1-ULP MoE router cascade**: on `UD-IQ4_XS` (`2` `Q2_0` layers, `512` experts, top-10 hard routing across `48L`), a single 1-ULP `fmaf` difference in `DualOut<26>` produced **`max_KL = 0.155` (`15.5%`), `max|dL| = 1.641`** despite `0/64` greedy token diffs (and collapsed `UD-IQ1_S` into a `<|im_start|>` loop). Switching that single line to exact `device_fp32_contract` `mul+add` (`0060b0fc9`, entering `verifier`) restored **`mean_KL = 0.000e+00, max_KL = 0.000e+00, max|dL| = 0.000e+00`** across all `16/16` rows (`3.97M` logits) while self-gating **`UD-IQ1_M 253.01 → 239.93 ms (-13.08 ms)`** and **`UD-IQ1_S 252.45 → 239.46 ms (-12.99 ms)`** (`0/64` diffs, `152/152` dual-arch `0B` spills).
