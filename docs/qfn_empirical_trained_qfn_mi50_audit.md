@@ -924,3 +924,88 @@ Two major ROCm waves cleared full `4×MI50` `ABBA` acceptance + dual-arch `0B` r
 1. **Online Non-Stationary `ExpertOverlay` Caching Theory (`Track 63B` Rescue):** Formalize competitive/regret bounds for `2-Hit Filtered EWMA-LFU + Prefill-Primed Async Shadow Promotion` under domain phase shifts (`top-50` Jaccard `0.059`, `50–60%` `rc=1` one-hit-wonder tails) and asymmetric PCIe/CPU bandwidth budgets — directly feeding Llaminar's `2×CUDA+2×CPU` & `2×ROCm+2×CPU` hybrid topologies.
 2. **Interior QSA `W_O` (`L15..L43`) Precision-Budget & Activation-Precision Crossover:** Given `6.05–6.55×` realized `W_O` error amplification (`2.69–2.85%` live `Q8_0` output error at `L31`), analyze exact KLD / router-flip trade-offs of `FP16`/`FP32` activations on interior QSA `W_O` (`L15..L43`) and `FP32` vs `FP16` `PeerPush` AllReduce (`6.50%` single-hop flip rate).
 3. **Signed-Key Chunk-WY Conditioning Bounds:** Replace non-negative Toeplitz `‖(I+L)^{-1}‖_∞ <= 2` / `κ_∞ <= 2C` envelopes with signed-cosine envelopes matching real `‖N‖_∞ <= 9.06` / `κ_∞ <= 260.7`, and bound CUDA `TF32` vs `FP32` WY error propagation through the `1.09–2.04×` relative `GATED_RMS_NORM` Jacobian.
+
+---
+
+## 11. Batch 21 (`Tracks 66–69`) Full 48-Layer Live-KLD & Dual-GPU Pareto Verification + Track 62/67 CUDA Win & 48L Chaos-Saturation Discovery (`llaminar@8078bab2d`, `2026-12-09 16:10Z`)
+
+> **Machine-Readable Companion Dataset:** [`docs/qfn_batch21_48l_kld_and_pareto_validation.json`](./qfn_batch21_48l_kld_and_pareto_validation.json) (`qfn.batch21_48l_kld_and_pareto.v1`) contains all 3-domain `UD-Q4_K_XL` `ExpertOverlay` controller replays (Track 66), all 13 live 48L `UD-Q4_K_XL` interior QSA `W_O` + router full-vocab KLD modes & MI50 timings (Track 67), all 9 `sm_86` WY Pareto variants scored on `1,728` live `prompt595` heads + 47L CUDA router-flip traces (Track 68), all 8 live 48L `UD-Q4_K_XL` GDN state-precision modes across 4 prompts (`34` rows incl. `stress-2k`) + MI50 `TP=1 B=1..64` crossover (Track 69), and our certified `4×MI50` PyTorch/HF KLD panel + CUDA `8078bab2d` sign-off.
+
+### 11.1 Fundamental Discovery Across All 3 Accuracy Tracks (`67, 68, 69`): The 48-Layer GDN-Recurrence + MoE Router-Chaos Saturation Law
+
+Independently replicated across **ROCm/CPU `UD-Q4_K_XL` (`Track 67` & `Track 69`)** and **CUDA `2×RTX 3090` `UD-IQ1_S` (`Track 68`)**:
+- **Single-layer error reductions do NOT linearly reduce 48-layer KLD** once even `1–2` early tokens cross a borderline `top-10/512` router margin! Those flipped tokens contaminate downstream `GDN` recurrent states `S_t`, which then cascade across every subsequent token and saturate within `~8` layers into a universal chaotic plateau (`~12–38%` 48L token-layer flips, `~3–5e-2` nats decode KL):
+  - **Track 67 (`UD-Q4_K_XL`):** `INT8_FP16` cuts immediate `L15` flips **`10×` (`20 -> 2`)**, yet those `2` flipped tokens infect `L16` GDN state (`L16:6 -> L17:18 -> L23:42..52 -> L47:109..124`), saturating to the **exact same 48L flip count (`2,211 == 2,211`, `7.64%`)** as `INT8_Q8`! Similarly, truncating `W32 -> W16` alone (FP16 subnormal flush `<= 2.98e-8`) flips just `1` token at `L1`, cascading to `3,575/28,944 (12.35%)` flips (`DEC_KL = 0.0491`).
+  - **Track 68 (`2×RTX 3090 UD-IQ1_S`):** Even exact `FP32 FFMA` WY (`3.8e-7`) and `Ozaki3` (`8.1e-7`) eliminate `L0` flips `100%` (`0/1,235`), yet `3–14` tiny `L1` flips saturate to the exact same 47L plateau (`prompt595`: `12.9% FP32 / 12.6% Ozaki3` vs `12.0%` shipped `TF32` WY; `b512`: `62.9% / 61.7%` vs `65.1%`).
+  - **Track 69 (`UD-Q4_K_XL` `34` rows incl. `stress-2k`):** Even exact `FP32_serial` vs `FP32_epoch8` (`2.5e-7` diff) saturates to `34.1% PF / 39.0% DEC` 1L flips! Leaving even `384–1,024` fast heads in FP16 (`Adaptive_704/1344`) immediately hits the exact same plateau (`34.3–34.8% PF`, `41.5–41.9% DEC`), **destroying the single-head rationale for mixed FP32/FP16 head masks** while proving that keeping **prefill** exact FP32 (`WY_FP32_PF_to_FP16_DEC`) cuts decode KL in HALF (`-51%`)!
+
+---
+
+### 11.2 Track 66 (`QFNOnlineExpertOverlayCachingAndShift.lean`) — **`GO` for Hybrid Topologies #3/#4 (7 Shipped Controller Blockers Found & Fixed in 3-Domain Replay)**
+
+- **Live Codebase Audit (`MoEOverlayDeviceController*`, `DeviceMoERebalancePolicyShared.h`, `MoEOverlayPhysicalResidencyFabricInternal.h`):** Uncovered **7 real shipped blockers** explaining why shipped `MoEOverlayDeviceController` executed only `0..7` swaps across all 48 layers during cross-domain shifts:
+  1. GPU leader kernel (`Device.inl:2697`) never reads `EconomyHeader::{historical,current}_window_weight` (`3:1`) and executes an undecayed monotonic sum `prev + delta` (while Host `smoothCount` truncates `delta=1 -> 0` in integer math).
+  2. Global `maximum_cycles_per_wave = 5` across ALL 48 layers (`0.104` swaps/L/wave) + `DynamicPlacementAxisProgress` skipping `L1..L46`.
+  3. `50 per mille` (`5.0%`) single-cycle layer-wide floor rejects `~100%` of 512-expert swaps (`1–3%`/expert).
+  4. Non-resetting `256 -> 4096 ×1.5` cooldown in GPU `MaintenanceBoundaryGate` causes `0` swaps on domain shift once steady traffic hits `4096`.
+  5. `DynamicPrefill` gated behind `256..4096` instead of launching an immediate pipelined async micro-wave over the **already-existing exact-geometry shared shadow pool (`16` slots = `~50 MB` total / `~25 MB/GPU`, `0.1%` VRAM — zero `1.2 GB` bloat!)**.
+  6. Missing `2-Hit` filter (`rc >= 2 || seen >= 2`, `128 B/L`): `54.7–56.3%` (`f7`) / `46.8–51.2%` (`f15`) of live `UD-Q4_K_XL` experts are `rc == 1` one-hit wonders; decaying `2-Hit` cuts steady-state PCIe traffic **`6.6×`** uncapped (`30.27 -> 4.56 GB`) / `1.9–2.3×` at `W16 k=4..8`.
+  7. `payoff_horizon_tokens = 65,536` admits `0.0005%` noise swaps once blockers #1–#4 are lifted; interactive `H=256` + `1.25×` margin eliminates boundary ping-pong.
+- **Authentic 3-Domain `UD-Q4_K_XL` Replay (`p595` prose + `heldout` C++20/Krylov + `domain3` SQL/Raft, `0` diff bits):**
+  - **Sustained `512` DEC (`p595 -> 4× heldout`, `C=192`):** Shipped DevCtrl stuck at `40.7% M1 / 45.3% f7` (`0..3` swaps) -> **`T66_AdaptW16to128_k8_REC` hits `90.3–91.6% M1 (+50.9 pp) / 83.8–85.9% f7 (+40.6 pp)`** (`S=4×: 3.07/2.90× M1, 2.65/2.41× f7`; `S=10×: 5.65/5.36× M1, 4.35/4.03× f7` — **`3.58×` faster M1 / `2.57×` faster f7 than shipped!**).
+  - **4-Req Ping-Pong (`p595 -> ho -> d3 -> ho`, `2,787 PF + 508 DEC`, `C=192`):** Shipped `61.6% M1 / 63.5% f7` | Naive LRU `63.58 GB` thrash (`sync f7 = 1.40×` worse than static!) | **`T66_AdaptW16to128_k8_REC`: `85.5% M1 / 79.5% f7`, `11.6–15.9 GB` (`4.0–5.5×` less PCIe than LRU), `S=4×: 2.76/2.57× M1`, `S=10×: 4.26/4.01× M1`!**
+
+---
+
+### 11.3 Track 67 (`QFNInteriorWOPrecisionAndRouterParity.lean`) — **CUDA `8078bab2d` LANDED (`-21.6%` KL, `+44..+68 t/s` `UD-IQ1_M`!); ROCm Audit & Interior 8L `W_O` Live 48L Study**
+
+1. **CUDA `t62-cuda-router-parity` (`llaminar@8078bab2d`, `verifier` APPROVED & LANDED):**
+   - Fixed all 12 CUDA Prefill `Q2_0`/`IQ2_XXS`/`IQ2_S`/`Shared Q8_0` `fmaf` sites + upgraded Decode/MTP router `X16×W16 -> WideFP16 X32×W16` (`-127` net prod lines, `0B` spills on `sm_86`, `0/384` diffs `off==f7==f15==dyn15`, `non_term_d2h=0`, `ProductionTestPreflight` `2/2 PASS`).
+   - **Verified `2×RTX 3090` `UD-IQ1_S` 48L KLD vs PyTorch-equiv `CPU_FP32`:** **`dec_mean -21.6%` (`1.217e-2 -> 9.539e-3`), `dec_max -27.8%` (`3.834e-2 -> 2.767e-2`)** (`-20.7% / -33.9%` vs default CPU).
+   - **Real E2E Throughput (`2×RTX 3090`):** Both `M=1` gates PASS (`UD-IQ1_S 7.250 <= 7.25`, `UD-IQ1_M 7.403 <= 7.45`), AND eliminating `4.15%` router-flip noise boosted `UD-IQ1_M` MTP draft acceptance: **`f7 266.9 -> 311.1 t/s (+44.2 t/s)`**, **`f15 201.3 -> 268.9 t/s (+67.6 t/s)`**, **`dyn15 263.0 -> 317.2 t/s (+54.2 t/s)`**!
+   - **Live `AllReduce=fp32` A/B (`UD-IQ1_S`):** `M=1 +0.030 ms`, **`PF595 +21.82 ms (+12.4%)`**, and higher decode KL (`2.48e-2` vs `9.54e-3`) -> **definitively confirmed keeping default `AR=fp16`!**
+2. **ROCm Audit (`gfx906`) & Live 48L `UD-Q4_K_XL` Interior 8L QSA `W_O` (`L15..L43`) Study:**
+   - **ROCm Router:** Confirmed all 6 ROCm paths run `X16×W16`. On `gfx906`, `WideFP16` (`X32×W16`) is free on Decode/MTP (`M=1 -0.004 ms`, `f7 <= +0.151 ms` -> `CONDITIONAL GO`) but **`+5.36 ms` `NO-GO` on `PF595`** (`2×` `fdot2` peak; breaches `Q4_K_XL <= 226.3 ms`!).
+   - **Interior 8L QSA `W_O` (`13`-mode live 48L `UD-Q4_K_XL` KLD, `m10` matches real `4×MI50` `o9 PF_KL` to `1.1%`):** Single-layer theorem confirmed (`L31` solo `FP16` eliminates `26 -> 0` immediate flips and cuts `DEC_KL -33.8% / MAX_KL -54.6%`), yet isolated `int8_fp16` saturates to `2,211 == 2,211` 48L flips (`HOLD / NO-GO` standalone). Combined `INT8_FP16 + X32×W16` vs shipped `m10`: **`PF_KL -72.7%` (`1.52e-2 -> 4.13e-3`), `DEC_KL -10.1%`, `MAX_KL -27.9%` (`0.146 -> 0.105`)**. On MI50 silicon (`0B` spills), **`FP32 W_O` wins Decode/MTP** (`M=1 -0.029 ms` faster than `Q8_0`, `f7 +0.018 ms`), **`FP16` (`fdot2`) wins Prefill** (`+0.693 ms`), and **`TwoTermQ8` is strictly Pareto-dominated (`NO-GO`)**!
+
+---
+
+### 11.4 Track 68 (`QFNSignedKeyChunkWYAndTF32Stability.lean`) — **Default `FP32`/`Ozaki3` WY = `NO-GO`; `#642` `V6_TF32_RNA_1pass` & `V4_Ozaki3_All` Dominate Pareto Frontier**
+
+- **Live `2×RTX 3090` `UD-IQ1_S` 16-Row Full-Vocab KLD + `1,728` Live `prompt595` Heads (`0B` spills on all 10 standalone kernels):**
+
+| Variant (`RTX 3090 sm_86`) | FullMega Spill | `1,728`h `O rel_L2` (`p50 / max`) | `TP=2 PF595` (`Δ`) | `TP=2 PF16K` (`Δ`) | `p595 PF / DEC KL` vs `CPU_FP32` | Verdict |
+|---|---:|---:|---:|---:|---:|---|
+| `V0_TF32_Shipped` (RTZ) | `0B` | `1.10e-3 / 8.64e-3` | `9.065 ms (+0.00)` | `217.68 ms (+0.00)` | **`3.53e-3` / `1.08e-2`** | Shipped Default |
+| **`V6_TF32_RNA_1pass` (`#642`)** | **`0B`** | **`2.84e-4 / 2.69e-3`** (`3.9×`) | `9.427 ms (+0.36)` | `226.18 ms (+8.50)` | `7.99e-3` / `7.74e-3` (`24/24` T1 vs ser) | `HOLD` (beats `V2/V5`) |
+| `V2_Sel_P6aFP32_P6bTF` (68Bc) | `0B` | `7.18e-4 / 2.79e-3` | `10.265 ms (+1.20)` | `242.75 ms (+25.07)` | `9.97e-3` / `8.00e-3` | **`NO-GO`** (dominated) |
+| `V5_Ozaki2_OneSide` (2-pass) | `0B` | `2.11e-4 / 1.63e-3` | `11.019 ms (+1.95)` | `262.34 ms (+44.66)` | — | **`NO-GO`** (unsplit `b_lo`) |
+| **`V4_Ozaki3_All` (3-pass TC)** | **`0B`** | **`8.06e-7 / 2.64e-5`** (`1370×`) | `12.031 ms (+2.97)` | `288.00 ms (+70.32)` | `6.91e-3` / `7.04e-3` | **`HOLD` exact-FP32 TC** (beats FFMA!) |
+| `V1_FP32_FFMA_Full` (68Bb) | **`8B`** | `3.80e-7 / 2.64e-5` | `13.103 ms (+4.04)` | `319.04 ms (+101.36)` | `5.70e-3` / `6.45e-3` | **`NO-GO`** (slower + spills) |
+
+- **Key Takeaways:** Shipped `TF32` WY sits inside CUDA's non-WY baseline floor (`original-nine M=9`: `PF=6.96e-3, DEC=1.39e-2`), so paying `+3–4 ms PF595 / +70–101 ms PF16K` by default is `NO-GO`. If a strict-precision mode is ever needed, **`V4_Ozaki3_All` strictly beats native `FP32 FFMA` even on consumer `sm_86`** (`0B` vs `8B` spills, `-1.07 ms PF595 / -31.0 ms PF16K`), and **`V6_TF32_RNA_1pass` (`cvt.rna.tf32`)** eliminates Ampere's silent RTZ bias (`3.9×` cleaner) for `+0.36 ms`.
+
+---
+
+### 11.5 Track 69 (`QFNBatchedFP16GDNStateDominance.lean`) — **`WY_FP32_PF -> FP16_DEC` = `CONDITIONAL GO` (`B >= 6` MI50, `B >= 8` CUDA); `Adaptive 704/1344` & `BF16` = `NO-GO`**
+
+- **Live 48L `UD-Q4_K_XL` Full-Vocab KLD (`34` rows across `orig9`, `prompt595`, `heldout-code-math`, `stress-2k` `2,048` tok) + `MI50 (gfx906)` Batched Crossover:**
+
+| Mode (`vs_FP32_serial`, 0-ULP matched) | 4-All `PF_KL` (`max`) | 4-All `DEC_KL` (`max`) | `Top1` (`34`) | 48L `PF / DEC` 1L Flips | `MI50 B=64` `ms (GB/s)` | `MI50 B_min` (`1 ms` floor) | Verdict |
+|---|---:|---:|---:|---:|---:|---:|---|
+| **`WY_FP32_PF_to_FP16_DEC` (`#642`)** | **`0.000e+00`** (`0.000`) | **`3.629e-02`** (`2.45e-1`) | **`33/34`** | **`0.00% / 32.01%`** | **`9.71 ms (746, 2.10×)`** | **`6`** (`-50%` VRAM) | **`CONDITIONAL GO` (`B>=6/8`)** |
+| `WY_FP32_PF_to_Adaptive704_DEC` | `0.000e+00` (`0.000`) | `4.195e-02` (`2.08e-1`) | `33/34` | `0.00% / 37.57%` | `14.19 ms (719, 1.44×)` | `11` (`-30%` VRAM) | **`NO-GO`** (worse KL & BW!) |
+| `Dense_FP16` (step PF+DEC) | `4.030e-02` (`1.31e-1`) | `7.398e-02` (`4.78e-1`) | `31/34` | `34.06% / 37.22%` | `9.71 ms (746)` | `6` | **`NO-GO`** (dirty PF) |
+| `Adaptive_FP16_704` (step) | `1.881e-01` (`7.23e-1`) | `7.113e-02` (`3.09e-1`) | `32/34` | `34.34% / 41.46%` | `14.19 ms (719)` | `11` | **`NO-GO`** |
+| `Adaptive_FP16_1344` (step) | `1.077e-01` (`4.00e-1`) | `1.390e-01` (`1.99e+0`) | `30/34` | `34.79% / 41.88%` | `17.86 ms (718)` | `26` | **`NO-GO`** |
+| `Scaled_FP16` (pow2, `0%` subnormals) | `5.263e-02` (`1.62e-1`) | `8.025e-02` (`2.89e-1`) | `31/34` | `34.68% / 41.32%` | — | — | **`NO-GO`** (proves mantissa!) |
+| `Dense_BF16` (step) | `2.188e-01` (`7.92e-1`) | `1.229e-01` (`7.51e-1`) | `30/34` | `39.33% / 47.57%` | — | — | **`HARD NO-GO`** |
+
+- **Key Takeaways:** Keeping prefill in exact FP32 and casting once to `Dense FP16` at prefill end (`WY_FP32_PF_to_FP16_DEC`) beats EVERY variant on BOTH accuracy (`PF_KL = 0.000`, `DEC_KL = 3.63e-2` — **below** our certified `4×MI50` FP32-state KLD panel `4.77e-2`!, `stress-2k DEC_KL = 6.79e-3`, `Top1 = 9/9`) AND speed (`2.10×` MI50 `B_min = 6` / `1.97×` RTX 3090 `B_min = 8`, `-50%` VRAM, ZERO mask overhead!). `Scaled_FP16` (`0%` subnormals) proves **`10`-bit mantissa rounding across router margins — NOT FP16 subnormal underflow** — drives the error floor.
+
+---
+
+### 11.6 Certified `4×MI50` PyTorch/HF KLD Panel (`3a7754d22`) & Full 11-Quant HF `UD-*` Codebook Coverage Findings
+
+- **Golden Accuracy Reference — PyTorch/HF Exact-GGUF CPU/FP32 Frozen-History KLD Panel (`UD-Q4_K_XL`, `4×MI50`, `35` rows / `8.69M` logits):** Prefill (`4` buckets): **`mean_KL = 0.028809 nats`, `top1 = 4/4 (100.0%)`, `top5 = 80.00%`**; Decode (`24` rows): **`mean_KL = 0.047668 nats`, `top1 = 21/24 (87.5%)`, `top5 = 88.33%`**; `reset_byte_equal = True`; paired `3628f0719` vs `3a7754d22` = **`0.000e+00`** across all `8.69M` logits; `607` `ProductionTestPreflight` tests PASS (`0` regressions).
+- **Full 11-Quant `unsloth/Qwen3.8-Flash-Next-GGUF` `UD-*` Sweep In Progress (`4×MI50`):** `UD-Q2_0` passed on first run (`PF595 234.94 ms [2,532.6 t/s]`, `M=1 6.617 ms [151.1 t/s]`, **`f7 16.316 ms/tx [301.7 t/s E2E!]`**, `0.00 MB` VRAM skew), while `UD-IQ2_XS` & `UD-Q2_K_XL` caught a missing `36L` GDN `(qkv=Q8_0, z=Q6_K, out=Q8_0)` tuple across both ROCm (`+29.5 ms PF595 / +10.1 ms/tx f7`) and CUDA, plus `UD-Q3_K_XL` caught a missing ROCm verifier `HCFFN` tuple (`ShExp Q6_K + MoE IQ2_S×Q5_0`) — all 3 dual-backend fixes are actively being implemented now.
