@@ -175,3 +175,13 @@ import MLResearch.QFNOnlineExpertOverlayCachingAndShift
 import MLResearch.QFNInteriorWOPrecisionAndRouterParity
 import MLResearch.QFNSignedKeyChunkWYAndTF32Stability
 import MLResearch.QFNBatchedFP16GDNStateDominance
+
+-- Startup weight- and activation-precomputation wave (Tracks 70–73, grounded in qfn_live_numerical_profile_q4kxl.json & qfn_batch20_outofsample_validation.json):
+-- certified sub-byte LMHead shadow screening (Q4_0/Q3/Q2 + outward ||e_i||_2 + hot-channel split) & SVD-only obstruction;
+-- exact GDN/HC static gain absorption, SmoothQuant + global sorted-K32 permutation optimality & interior QSA W_O cancellation floor;
+-- startup GDN [FP16 | FP32] physical head layout & 3:1 triple-promotion tax, multi-domain ExpertOverlay warm seeding & symmetric TP4 K32 repacking;
+-- exact Layer-0 4x HC collapse, bit-exact Tier-1/2 frequent-token prefix caches, Layer-1 PLE causal boundary & uniform Amdahl ceiling
+import MLResearch.QFNStartupLMHeadCertifiedShadowScreen
+import MLResearch.QFNStartupGainFoldAndMonomialPrecond
+import MLResearch.QFNStartupGDNLayoutAndRouterSeeding
+import MLResearch.QFNStartupLayer0CollapseAndVocabCache
