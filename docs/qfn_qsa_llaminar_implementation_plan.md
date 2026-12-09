@@ -2,7 +2,7 @@
 
 ## Mission and target revision
 
-**`90` Lean 4 modules · `2,467` public theorems · `16,639` declarations verified by MLAudit at `trustLevel = 0` · `36` deterministic stdlib-only Python 3.10+ verification suites.**
+**`94` Lean 4 modules · `2,579` public theorems · `17,083` declarations verified by MLAudit at `trustLevel = 0` · `40` deterministic stdlib-only Python 3.10+ verification suites.**
 
 Implement and qualify five changes in `llaminar/llaminar` on `qfn-megakernels`, starting at **`b175b9e5d2b7643b18d6664db358e2bd9be90da0`**. Start with an exhaustive native scorer and remove its intermediate score traffic. Introduce certified screening only after measuring real prepared operands. Qualify each change per backend, arithmetic policy, phase and admitted shape. The comparison for an incremental change is the fastest previously qualified exact program for that cell. Keep the pinned build as a second, cumulative control. [Baseline analysis](qfn_qsa_deepinfer_and_eth_analysis.md) · [Optimization proof map](qfn_qsa_optimizations.md)
 
@@ -41,6 +41,8 @@ Batch 11 (Tracks 16–21) adds MLA and microscaling arithmetic, forced-token blo
 **Batch 19 (Tracks 58–61) — Dual-GPU silicon-calibrated long-context QSA & GDN wave** adds four modules of 28 public theorems each (`112` theorems total) plus `schema_version = 1.2.0` live `StageDumper` probes (`dynamic_refine_and_head_exit_16k` & optional `gdn_decay_and_head_spectrum`) in [`scripts/extract_qfn_activation_profile.py`](../scripts/extract_qfn_activation_profile.py), directly targeting the post-PR #3 (`lib_3628f0719.so`, `8 MiB` MI50 L2 / `16 KiB` L1D, `6 MiB` RTX 3090 L2 / `128 KiB` L1D) open bottlenecks in long-context QSA (`fp32_refine`, `131K–262K` L2 capacity cliffs, passive L2 scheduling, opt-in hybrid KV) and GDN (deferred-commit MTP prefix-WY, shared-`K` dual-`V` fusion, `192/180` wave-tail scheduling, multi-layer `slc` L2 bypass, and decay-conditioned hybrid state precision). [Batch 19 implementation wave](#batch-19--tracks-5861-implementation-wave)
 
 **Batch 20 (Tracks 62–65) — Full-model 48-layer live-inference numerical anatomy wave** adds four modules of 28 public theorems each (`112` theorems total) grounded directly in PR #4's full-model CPU FP32 reference capture [`docs/qfn_live_numerical_profile_q4kxl.json`](./qfn_live_numerical_profile_q4kxl.json) (`48` layers × `658` tokens, `96` HC sites, `512` routed experts, `1,728` exact FP64 GDN SVDs) and dual-GPU audit `§8–§9`. Formalizes the 48L MoE router perturbation-flip cascade vs `LMHead` (`100–500×` gap) and pre-router precision budgets (`GATED_RMS_NORM` × `QSA W_O` × orthogonal experts), temporal-Jaccard MTP expert-union reuse (`1.99× / 2.48× / 4.89×`) & `{L0, L47}` bookend specialization, identity-trunk (`M_ℓ ≡ I_4`) HC dynamics & block-32 `Q8_0` vs per-token `INT8` `+19.03 dB` super-channel separation, and tri-modal regime-stratified GDN state geometry + dual-mechanism `(λ, β)` anti-correlation chunk-WY stability. [Batch 20 implementation wave](#batch-20--tracks-6265-implementation-wave)
+
+**Batch 21 (Tracks 66–69) — Out-of-sample & dual-GPU rescue wave** adds four modules of 28 public theorems each (`112` theorems total) grounded directly in PR #5's held-out C++20/Krylov-Lanczos capture & dual-GPU validation dataset [`docs/qfn_batch20_outofsample_validation.json`](./qfn_batch20_outofsample_validation.json) (`679 KB`, `554` PF + `31` DEC tokens, `29,376` live `C=64` WY chunks, `llaminar@3a7754d22`). Formalizes online non-stationary `ExpertOverlay` caching (`2-Hit EWMA-LFU + Prefill-Primed Shadow`) under cross-domain shifts (`top-50` Jaccard `0.059`), the exact relative directional `GATED_RMS_NORM` Jacobian (`1.09–2.04×`) + super-unit interior QSA `W_O` stretch (`6.05–6.55×` at `L31`) + lossless `BF16 → FP16` `X32×W16` decode router & `FP16`/`FP32` `PeerPush` trade-offs, signed-key chunk-WY constructive compounding (`‖N‖_∞ = 9.06`, `κ_∞ = 260.7`) & CUDA `TF32` vs `FP32` propagation, and batched `Dense FP16` vs `Adaptive FP16/FP32` vs `BF16` vs Brand-SVD GDN state dominance (`B ≥ 8..64`). [Batch 21 implementation wave](#batch-21--tracks-6669-implementation-wave)
 
 ### Operator contract
 
@@ -757,6 +759,42 @@ Enforce Guardrail #3 and `§8.4`'s `TP=4` Hard `NO-GO`: never apply uniform rank
 | Hot-set residency & bookend schedule (Track 63) | Verify exact decode reuse (`1.991×` `f7`, `2.480×` `f15`, `4.889×` `M=63`), `77.07%` top-50 decode mass (`2.370×` hybrid speedup at `4×` CPU ratio), `0` differing bits across `500` FP32 words in expert-first canonical slot-fold replay vs explicit bit-diff witnesses for cross-slot reassociation & `L47` gate skipping (`24.75% < 0.05`), and `{L0, L47}` Shared-dominance separation. |
 | Identity HC & block-32 `Q8_0` separation (Track 64) | Verify all `98` HC state sites (`1.00 → 3.17 → 1.81` bell curve) and `96` operators (`ρ = 1.00263`, `relL2 = 0.441`, `hc_up erank = 81.66–181.23`), `L1` PLE symmetry breaking (`1.1613 → 1.5031`, `ch 951` `35–36/48` layers), exact `+19.03 dB` single-spike `Q8_0` vs per-token `INT8` ceiling (`≥ +17.53/+18.86 dB` worst-token L44/L26), and `+22.93 dB` super-channel extraction gain. |
 | Regime-stratified GDN & chunk-WY stability (Track 65) | Verify `266 / 758 / 704` fast/mid/slow counts, `7.56% / 28.18%` slow-head rank-16 retrieval error & `1.16–1.39×` p90 sub-dominant amplification, `TP=4` `< 1.792%` Hard `NO-GO` vs `(2, 32)` `1.583×` (`6.75 → 4.263 GiB` @ `B=64`), `r = -0.677` `(λ, β)` anti-correlation, and `C=64, c=0.9` chunk-WY `‖L‖_∞` (`0.097` fast, `10.14` slow vs `52.51` uncoupled). |
+
+## Batch 21 / Tracks 66–69 implementation wave
+
+Grounded directly in PR #5's held-out C++20/math validation archive [`docs/qfn_batch20_outofsample_validation.json`](./qfn_batch20_outofsample_validation.json) (`679 KB`, `llaminar@3a7754d22`) and audit `§10`, turning Batch 20's out-of-sample discoveries and empirical rescues into verified qualification gates. [Track 66 report](qfn_online_expert_overlay_caching_and_shift.md) · [Track 67 report](qfn_interior_wo_and_router_parity.md) · [Track 68 report](qfn_signed_key_wy_and_tf32_stability.md) · [Track 69 report](qfn_batched_fp16_gdn_state_dominance.md) · [Qualification thresholds](#ship-hold-or-reject)
+
+```sh
+python3 qfn_online_expert_overlay_caching_experiments.py
+python3 qfn_interior_wo_router_parity_experiments.py
+python3 qfn_signed_key_wy_tf32_experiments.py
+python3 qfn_batched_fp16_gdn_state_experiments.py
+```
+
+### Track 66 — Online non-stationary `ExpertOverlay` caching under cross-domain shifts
+
+Target Llaminar's `DeviceMoERebalancePolicyShared` + `ExpertOverlayRCU` on hybrid `2×CUDA+2×CPU` and `2×ROCm+2×CPU` topologies with strict `0-ULP` parity: replace static residency (`0.059` prose-vs-code `top-50` Jaccard collapsing `C=50` to `25.4%` OOS DEC) and unfiltered LRU (`20–43` mig/L/tx = `1.3 GB/tx` thrashing on `50–60%` `rc=1` one-hit wonders) with `Multi-Domain Base + Prefill-Primed Async Shadow + 128 B/L 2-Hit EWMA-LFU` (`k = 4..8`), cutting PCIe traffic `6–11×` (`6.125×` synthetic decode replay, `0` diff bits) and achieving `68.4–71.0%` hit (`1.90–1.96×` net @ `4×`) at `C=128` and `79.5–81.7%` hit (`2.28–2.39×` @ `4×`, `3.51–3.78×` @ `10×`) at `C=192`. [Online ExpertOverlay caching proofs](../MLResearch/QFNOnlineExpertOverlayCachingAndShift.lean)
+
+### Track 67 — Interior QSA `W_O` (`6.05–6.55×`), relative `GATED_RMS_NORM` Jacobian, `X32×W16` router & `PeerPush` parity
+
+Upgrade CUDA Decode/MTP MoE routing from `X16×W16` (`23/554 = 4.15%` 48L flips) to `X32×W16` (`0/26,592 = 0.00%` flips at `0 B` extra weight DRAM via lossless `BF16 → FP16` embedding across exponents `[-14, 15]`) and eliminate the 11 CUDA prefill `fmaf` sites (`P0`). Evaluate `FP16` activations on interior QSA `W_O` (`L15..L43`, where `L31` stretches real errors `6.25×` PF / `6.55×` DEC: `0.1304%` `FP16` vs `2.7583%` `Q8_0` = `21.2×` cleaner!) and `FP32` vs `FP16` `PeerPush` AllReduce on latency-bound `M=1` (`5 → 10 KiB` vs `36/554 = 6.50%` single-hop flips) under the exact relative directional `GATED_RMS_NORM` Jacobian (`1.088×` `FP16`, `2.040×` `Q8_0`, `1.775×` Rank-16 SVD, `p90 6–16×`). [Interior W_O & router parity proofs](../MLResearch/QFNInteriorWOPrecisionAndRouterParity.lean)
+
+### Track 68 — Signed-key chunk-WY conditioning (`κ_∞ = 260.7`), fast-head Neumann obstruction & CUDA `TF32` propagation
+
+Retain exact 3-level block-triangular inversion (`phase6a1WYInvAndMat`: `0.668 ms` `PF595`, `≤ 2.308e-5` max `rel_∞` across `29,376` live `C=64` chunks) and never deploy truncated Neumann shortcuts even on fast heads (`11.70%` p595 / `15.80%` held-out chunks breach `‖L‖_∞ ≥ 1`, `max 3.76`, 4-term error up to `10.58`). Monitor signed-key constructive compounding (`‖N‖_∞ = 9.06`, `κ_∞ = 260.7`) via the sharp column-cap product `∏ (1 + r_j)` and entrywise comparison `\|(I+L)^{-1}\| ≤ (I - \|L\|)^{-1}`, and audit CUDA `TF32` WY (`1.10e-3` median / `8.17e-3` max held-out `rel_L2`) against `FP32` WY (`1.55×` coefficient-only headroom at `κ_∞ = 260.7`, gain `2.04`). [Signed-key chunk-WY & TF32 proofs](../MLResearch/QFNSignedKeyChunkWYAndTF32Stability.lean)
+
+### Track 69 — Opt-in batched `Dense FP16` & `Adaptive FP16/FP32` GDN state dominance (`B ≥ 8..64`)
+
+Keep `Dense FP32` for single-request `B=1` decode (`0.066–0.133 ms` → `NO-GO`), permanently reject Brand-SVD (`75.807 vs 17.463 ms` = `4.34×` slower at `B=64`; `77.0%` of heads visit `λ ≥ 0.99`), and reject `Dense BF16` (`8.88×` worse slow-head p50 error & exact stagnation at `1.0`). Hold opt-in **`Dense FP16` GDN State** for batched serving (`B ≥ 8..64`: **`8.854 ms`** at `TP=1 B=64` = `1.972×`, `-8.609 ms`, `-50%` VRAM `3.624 GB` saved, beating the `9.255 ms` Zero-SVD Oracle by `0.401 ms`!) alongside **`Adaptive FP16/FP32`** (`12.357 ms` = `1.413×` vs `1.421×` ideal, `0` designated-slow FP16 drift). [Batched FP16 GDN dominance proofs](../MLResearch/QFNBatchedFP16GDNStateDominance.lean)
+
+### Pinned parity matrix for Batch 21 out-of-sample & dual-GPU rescue wave
+
+| Required case | Fixture and pass condition |
+|---|---|
+| Online `ExpertOverlay` caching (Track 66) | Verify all 6 capacities `C ∈ {16..192}` against JSON (`25.40% → 45.93%` PF-primed at `C=50`, `68.4–71.0%` @ `C=128`, `79.5–81.7%` @ `C=192`), random Jaccard `50/974 = 0.0513` vs `0.059`, `6.125×` migration cut (`1,568 → 256`) on synthetic domain-shift trace, and `0` differing output bits across GPU/CPU residency swaps. |
+| Interior `W_O`, `GATED_RMS_NORM` & router parity (Track 67) | Verify held-out `c_48 = 203.72 PF / 190.95 DEC`, `1/rms(y)` scale cancellation & `79.45×` forward vs `1.088×/2.040×/1.775×` relative directional gains, L31 `W_O` `6.25×/6.55×` stretch (`0.1304%` `FP16` vs `2.7583%` `Q8_0`), exhaustive lossless `BF16 → FP16` normal embedding (`[-14, 15]`), and `X32×W16` (`0/26,592`) vs `X16×W16` (`23/554`) & `fp16` `PeerPush` (`36/554`). |
+| Signed-key chunk-WY & `TF32` stability (Track 68) | Verify all `29,376` `C=64` & `122,688` `C=16` chunk stats (`‖N‖_∞ = 9.06`, `κ_∞ = 260.7`, `11.70%/15.80%` fast `‖L‖_∞ ≥ 1`, `E_4 = 10.58`), nonnegative `≤ 2` vs negative `(1+α)^{C-1}` dichotomy, sharp column-cap product `∏ (1+r_j)`, 3-level `16→32→64` block parity (`7.68e-17` FP64 / `≤ 2.308e-5` live FP32), and `TF32` (`1.10e-3/8.17e-3`) vs `FP32` `κ_∞` thresholds. |
+| Batched `Dense FP16` GDN state (Track 69) | Verify transition matrix `[[237,29,0],[2,711,45],[0,22,682]]` & `1,331/1,728` slow excursions, strict Zero-SVD Oracle dominance (`1/2 < 17461/27648`, `8.854 < 9.255 ms`), `4.34×` Brand-SVD slowdown (`75.807 vs 17.463 ms`), `1.413×` vs `1.421×` `Adaptive FP16/FP32` (`0.552%` gap), `8.88×` slow `BF16/FP16` ratio, and `t=1024` `BF16 = 1.0` vs `FP16 = 0.3657` stagnation replay. |
 
 ## Accuracy and bit-parity matrix
 

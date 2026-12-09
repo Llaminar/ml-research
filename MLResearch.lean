@@ -165,3 +165,13 @@ import MLResearch.QFNRouterCascadeAndAmplificationBudget
 import MLResearch.QFNMoEHotSetCachingAndBookendSchedule
 import MLResearch.QFNIdentityTrunkHCAndSuperChannelQuant
 import MLResearch.QFNRegimeStratifiedGDNStateAndStationarity
+
+-- Post-PR#5 out-of-sample & dual-GPU rescue wave (Tracks 66–69, grounded in qfn_batch20_outofsample_validation.json):
+-- online non-stationary ExpertOverlay caching (2-Hit EWMA-LFU + prefill-primed shadow) under cross-domain shifts & rc=1 tails;
+-- exact relative directional GATED_RMS_NORM Jacobian, super-unit interior QSA W_O stretch, lossless BF16->FP16 X32xW16 router & FP16/FP32 PeerPush;
+-- signed-key chunk-WY constructive compounding, fast-head Neumann obstruction, 3-level block-triangular stability & CUDA TF32 vs FP32 propagation;
+-- batched Dense FP16 vs Adaptive FP16/FP32 vs BF16 vs Brand-SVD GDN state dominance under dynamic per-token lambda excursions
+import MLResearch.QFNOnlineExpertOverlayCachingAndShift
+import MLResearch.QFNInteriorWOPrecisionAndRouterParity
+import MLResearch.QFNSignedKeyChunkWYAndTF32Stability
+import MLResearch.QFNBatchedFP16GDNStateDominance
