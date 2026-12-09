@@ -2,7 +2,7 @@
 
 ## Mission and target revision
 
-**`86` Lean 4 modules · `2,355` public theorems · `16,309` declarations verified by MLAudit at `trustLevel = 0` · `32` deterministic stdlib-only Python 3.10+ verification suites.**
+**`90` Lean 4 modules · `2,467` public theorems · `16,639` declarations verified by MLAudit at `trustLevel = 0` · `36` deterministic stdlib-only Python 3.10+ verification suites.**
 
 Implement and qualify five changes in `llaminar/llaminar` on `qfn-megakernels`, starting at **`b175b9e5d2b7643b18d6664db358e2bd9be90da0`**. Start with an exhaustive native scorer and remove its intermediate score traffic. Introduce certified screening only after measuring real prepared operands. Qualify each change per backend, arithmetic policy, phase and admitted shape. The comparison for an incremental change is the fastest previously qualified exact program for that cell. Keep the pinned build as a second, cumulative control. [Baseline analysis](qfn_qsa_deepinfer_and_eth_analysis.md) · [Optimization proof map](qfn_qsa_optimizations.md)
 
@@ -39,6 +39,8 @@ Batch 11 (Tracks 16–21) adds MLA and microscaling arithmetic, forced-token blo
 **Batch 18 (Tracks 56–57) — Live-probe recalibration for cross-row ambiguity & `V`-mean centering** adds two modules of 28 public theorems each (`56` theorems total) plus the `schema_version = 1.1.0` live `StageDumper` probes in [`scripts/extract_qfn_activation_profile.py`](../scripts/extract_qfn_activation_profile.py). Qualify sub-tile vs sparse-compacted FP32 refinement against live cross-row ambiguity masks (`u = |⋃ Ambig_r| / I`) and qualify per-owner static vs causal block-64 `V`-mean centering (`FP16 K + centered INT8 V` = `776 B/tok/owner`) against shipped `FA2Sparse1Row`. [Batch 18 implementation wave](#batch-18--tracks-5657-implementation-wave)
 
 **Batch 19 (Tracks 58–61) — Dual-GPU silicon-calibrated long-context QSA & GDN wave** adds four modules of 28 public theorems each (`112` theorems total) plus `schema_version = 1.2.0` live `StageDumper` probes (`dynamic_refine_and_head_exit_16k` & optional `gdn_decay_and_head_spectrum`) in [`scripts/extract_qfn_activation_profile.py`](../scripts/extract_qfn_activation_profile.py), directly targeting the post-PR #3 (`lib_3628f0719.so`, `8 MiB` MI50 L2 / `16 KiB` L1D, `6 MiB` RTX 3090 L2 / `128 KiB` L1D) open bottlenecks in long-context QSA (`fp32_refine`, `131K–262K` L2 capacity cliffs, passive L2 scheduling, opt-in hybrid KV) and GDN (deferred-commit MTP prefix-WY, shared-`K` dual-`V` fusion, `192/180` wave-tail scheduling, multi-layer `slc` L2 bypass, and decay-conditioned hybrid state precision). [Batch 19 implementation wave](#batch-19--tracks-5861-implementation-wave)
+
+**Batch 20 (Tracks 62–65) — Full-model 48-layer live-inference numerical anatomy wave** adds four modules of 28 public theorems each (`112` theorems total) grounded directly in PR #4's full-model CPU FP32 reference capture [`docs/qfn_live_numerical_profile_q4kxl.json`](./qfn_live_numerical_profile_q4kxl.json) (`48` layers × `658` tokens, `96` HC sites, `512` routed experts, `1,728` exact FP64 GDN SVDs) and dual-GPU audit `§8–§9`. Formalizes the 48L MoE router perturbation-flip cascade vs `LMHead` (`100–500×` gap) and pre-router precision budgets (`GATED_RMS_NORM` × `QSA W_O` × orthogonal experts), temporal-Jaccard MTP expert-union reuse (`1.99× / 2.48× / 4.89×`) & `{L0, L47}` bookend specialization, identity-trunk (`M_ℓ ≡ I_4`) HC dynamics & block-32 `Q8_0` vs per-token `INT8` `+19.03 dB` super-channel separation, and tri-modal regime-stratified GDN state geometry + dual-mechanism `(λ, β)` anti-correlation chunk-WY stability. [Batch 20 implementation wave](#batch-20--tracks-6265-implementation-wave)
 
 ### Operator contract
 
@@ -719,6 +721,42 @@ Gate `slc` / `ld.global.cs` weight loads on full multi-layer `4×MI50` / `2×RTX
 | Passive L2 scheduling & opt-in hybrid KV (Track 59) | Verify `88.07%` contiguous vs `54.6%` 4-request interleaved L2 hits with `0` diff bits, `33⅓%` half-line overfetch cut, `gcd(c, 16) = gcd(c, 32) = 1` channel uniformity, exact `16,008 / 12,006` L2 token capacities at `524 B`, and zero rotary drift on split `RoPE-64 FP16 + NoPE-192 INT8` (`max logit err 0.029–0.045`). |
 | Deferred-commit GDN WY & wave-tail (Track 60) | Verify exact real/FP64 (`≤ 1.67×10⁻¹⁶`) prefix-WY equivalence across `M ∈ {4, 8, 16}` and all `a = 0..M`, explicit `1 ULP` binary32 witness (`0x3f100002` vs `0x3f100001`), `0.75` mismatched-gate inverse counterexample, and `192/180` (`53.33%`) wave-tail cliff cut to `1.5 / 1⅓ / 1.25` tile times + sharp Graham bound. |
 | Multi-layer `slc` bypass & GDN state precision (Track 61) | Verify 48-layer LRU `3×` cold-vs-live amplification (`5.875` vs `17.625 MiB`), MI50 8-pass break-even / 16-pass `+408 MiB` reversal, `1/(1 - λ)` sharp envelopes (`1,000×` / `10,000×`), `327.292` vs `512` continuous bit allocation, all-slow `0/32` obstruction, and FP16/BF16 `0` vs `501δ` FP32 vs `1,000δ` exact stagnation witness. |
+
+## Batch 20 / Tracks 62–65 implementation wave
+
+Grounded directly in PR #4's full-model 48-layer live numerical profile [`docs/qfn_live_numerical_profile_q4kxl.json`](./qfn_live_numerical_profile_q4kxl.json) (`UD-Q4_K_XL`, `595` prefill + `63` decode tokens) and dual-GPU audit `§8–§9`, while enforcing all six refutation guardrails in `§9.5`. [Track 62 report](qfn_router_cascade_and_amplification_budget.md) · [Track 63 report](qfn_moe_hotset_and_bookend_schedule.md) · [Track 64 report](qfn_identity_hc_and_superchannel_quant.md) · [Track 65 report](qfn_regime_stratified_gdn_and_stationarity.md) · [Qualification thresholds](#ship-hold-or-reject)
+
+```sh
+python3 qfn_router_cascade_amplification_experiments.py
+python3 qfn_moe_hotset_bookend_experiments.py
+python3 qfn_identity_hc_superchannel_experiments.py
+python3 qfn_regime_stratified_gdn_experiments.py
+```
+
+### Track 62 — 48L MoE router perturbation-flip cascade, pre-router amplification & precision budget
+
+Enforce strict `0-ULP` / `device_fp32_contract` (`mul+add`, never unchecked `fmaf` substitution) across all router-upstream HC, MoE, QSA pre-`W_O`, and GDN pre-`GATED_RMS_NORM` paths: `P_flip,48L(ε) = 1 - (1 - 3.568 ε)^48 ≈ 171.2 ε` (`1.32%` PF / `1.34%` DEC at `1e-4`, `16.0% / 15.4%` at `1e-3`, `200.05×` median more sensitive than terminal `248K`-vocab `LMHead`), compounded by `49.97×` median (`205.3×` L46) `GATED_RMS_NORM` gain, `5.30×` interior L31 QSA `W_O` null-space cancellation (`0.189`), and `2.37×` orthogonal routed-expert common-bias amplification (`0.38–0.46`). Never accept greedy `0/64` token parity as a substitute for full-vocabulary KL certification (`§8.5` + binary32 `99.59`-nat witness). [Router cascade & amplification proofs](../MLResearch/QFNRouterCascadeAndAmplificationBudget.lean)
+
+### Track 63 — Temporal-Jaccard MTP expert-union reuse, heterogeneous GPU hot-set residency & `{L0, L47}` bookend laws
+
+Exploit live expert locality (`Gini = 0.812` PF / `0.876` DEC, `J_consec = 0.262`, `top-50 = 77.07%` DEC) via strict `0-ULP` expert-first token grouping + canonical slot-ordered FP32 fold (`1.991×` weight reuse at `M=8` `f7`, `2.480×` at `M=16` `f15`, `4.889×` at `M=63`) and exchange-optimal top-`C` GPU residency (`MoERoutedExpertPlacementPlanner`, `2.370×` modeled hybrid CPU+GPU speedup at `C=50`, guarded by dynamic LRU refresh against phase shifts). Separate `{L0, L47}` bookend layers (`Shared/Routed = 1.72–1.91×` at `L0`, `3.09–3.27×` at `L47` vs `0.348×` body) for shared-expert precision protection, and keep `L47` QSA near-zero gate skipping (`24.75% < 0.05`) strictly opt-in/KLD-gated (non-`0-ULP`). [Hot-set & bookend proofs](../MLResearch/QFNMoEHotSetCachingAndBookendSchedule.lean)
+
+### Track 64 — Identity-trunk (`M_ℓ ≡ I_4`) HC dynamics, `L1` PLE super-channel seeding & block-32 `Q8_0` separation
+
+Enforce Guardrails #1, #2, and #6: retain QFN's exact identity trunk (`M_ℓ ≡ I_4`, `κ = 1`, zero Sinkhorn/Birkhoff defect; rank-1 effective Jacobian `ρ = 1.0026`), preserve dynamic full-rank `w_pre` (`relL2 = 0.441`, `hc_up erank = 81.66–181.23`, `hc_down 141.09–251.00`) and 1-stream-sparse `w_post` (`69–74%` attention concentration; `MoE` `3.10×` boost; anti-aligned `QSA_o_proj cos = -0.203`), and retain block-32 `Q8_0` (never per-token `INT8`) across residuals, `L1` PLE (`+17.14/+18.53 dB` gap), and `FINAL_NORM` (`+12.42/+12.84 dB`), with optional FP16/FP32 extraction of persistent super-channels (`{192, 728, 951, 2187}`, `+22.93 dB` additional codec gain). [Identity-HC & super-channel proofs](../MLResearch/QFNIdentityTrunkHCAndSuperChannelQuant.lean)
+
+### Track 65 — Tri-modal GDN state SVD geometry, `GATED_RMS_NORM` obstruction & dual-mechanism chunk-WY conditioning
+
+Enforce Guardrail #3 and `§8.4`'s `TP=4` Hard `NO-GO`: never apply uniform rank-`≤ 16` GDN state truncation (`7.56% / 28.18%` slow-head decode loss × `49.97–205.3×` `GATED_RMS_NORM` gain, `1.16–1.39×` sub-dominant query probe blowup), and skip state compression on `4×MI50 TP=4` (`< 1.792%` of `6.70 ms` step). Reserve regime-stratified compression (`(r_fast=2, r_mid=32, slow=dense)` = `1.583×`, cutting `B=64` FP32 state `6.75 → 4.263 GiB`, bounded by `2.455×` lossless-slow floor) strictly for `TP=1` / large-batch / CPU-offloaded serving. Exploit the dual-mechanism `(λ, β)` anti-correlation law (`r = -0.677` PF / `-0.650` DEC; fast heads `‖L‖_∞ = 0.097, κ = 1.195`; slow heads `‖L‖_∞ = 10.14, κ = 22.22` vs `52.51, κ = 106.96` without anti-correlation) only within strict `0-ULP` chunk-WY scheduling. [Regime-stratified GDN & WY proofs](../MLResearch/QFNRegimeStratifiedGDNStateAndStationarity.lean)
+
+### Pinned parity matrix for Batch 20 full-model 48L numerical anatomy wave
+
+| Required case | Fixture and pass condition |
+|---|---|
+| Router flip cascade & precision budget (Track 62) | Verify `48L` router flip rates (`1.32%/1.34%` at `1e-4`, `16.0%/15.4%` at `1e-3`), `200.05×` median `LMHead`/router threshold ratio, `49.97×`/`205.3×` `GATED_RMS_NORM` & `5.30×` L31 `W_O` amplification, `2.37×` orthogonal routed common-bias factor, and binary32 `3f800002 → 3f800003` witness (`99.59` nats KL with `0` greedy diff). |
+| Hot-set residency & bookend schedule (Track 63) | Verify exact decode reuse (`1.991×` `f7`, `2.480×` `f15`, `4.889×` `M=63`), `77.07%` top-50 decode mass (`2.370×` hybrid speedup at `4×` CPU ratio), `0` differing bits across `500` FP32 words in expert-first canonical slot-fold replay vs explicit bit-diff witnesses for cross-slot reassociation & `L47` gate skipping (`24.75% < 0.05`), and `{L0, L47}` Shared-dominance separation. |
+| Identity HC & block-32 `Q8_0` separation (Track 64) | Verify all `98` HC state sites (`1.00 → 3.17 → 1.81` bell curve) and `96` operators (`ρ = 1.00263`, `relL2 = 0.441`, `hc_up erank = 81.66–181.23`), `L1` PLE symmetry breaking (`1.1613 → 1.5031`, `ch 951` `35–36/48` layers), exact `+19.03 dB` single-spike `Q8_0` vs per-token `INT8` ceiling (`≥ +17.53/+18.86 dB` worst-token L44/L26), and `+22.93 dB` super-channel extraction gain. |
+| Regime-stratified GDN & chunk-WY stability (Track 65) | Verify `266 / 758 / 704` fast/mid/slow counts, `7.56% / 28.18%` slow-head rank-16 retrieval error & `1.16–1.39×` p90 sub-dominant amplification, `TP=4` `< 1.792%` Hard `NO-GO` vs `(2, 32)` `1.583×` (`6.75 → 4.263 GiB` @ `B=64`), `r = -0.677` `(λ, β)` anti-correlation, and `C=64, c=0.9` chunk-WY `‖L‖_∞` (`0.097` fast, `10.14` slow vs `52.51` uncoupled). |
 
 ## Accuracy and bit-parity matrix
 

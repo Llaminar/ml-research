@@ -155,3 +155,13 @@ import MLResearch.QFNIndexerDynamicRefineAndL2Cache
 import MLResearch.QFNLongContextL2SchedulingAndAQ8
 import MLResearch.GDNDeferredWYAndWaveTailScheduling
 import MLResearch.GDNMultiLayerL2BypassAndStatePrecision
+
+-- Full-model 48-layer live-inference numerical anatomy wave (Tracks 62–65, grounded in PR #4 qfn_live_numerical_profile_q4kxl.json):
+-- 48L MoE router perturbation-flip cascade vs LMHead, GATED_RMS_NORM x QSA W_O x orthogonal-expert amplification chain & precision-budget allocation;
+-- temporal-Jaccard MTP expert-union reuse, heterogeneous CPU+GPU hot-set residency, bit-exact expert-first grouping & {L0, L47} bookend specialization;
+-- identity-trunk (M_l = I_4) HC residual dynamics, L1 PLE super-channel seeding & closed-form block-32 Q8_0 vs per-token INT8 SNR separation;
+-- tri-modal regime-stratified GDN state SVD geometry, GATED_RMS_NORM truncation obstruction, TP4 vs large-batch crossover & dual-mechanism chunk-WY conditioning
+import MLResearch.QFNRouterCascadeAndAmplificationBudget
+import MLResearch.QFNMoEHotSetCachingAndBookendSchedule
+import MLResearch.QFNIdentityTrunkHCAndSuperChannelQuant
+import MLResearch.QFNRegimeStratifiedGDNStateAndStationarity

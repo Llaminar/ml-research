@@ -764,7 +764,7 @@ Before stating any theorem on QFN's residual or PLE structure, note three exact 
 
 - **Severe Load Skew & Temporal Locality:** PF (`595` tok): `Gini = 0.812 [0.66..0.92]`, `236.4 / 512 (46.2%)` dead experts, `top-10` experts take `30.0%` (`max 53.9%`) and `top-50` take `65.3%` of dispatches (`max/mean = 29.7×`). DEC (`63` tok): `Gini = 0.876`, `383.1 / 512` untouched, `top-50` take `77.1%` (`max/mean = 29.4×`). Consecutive-token Jaccard $|E_t \cap E_{t+1}|/|E_t \cup E_{t+1}| = \mathbf{0.262}$ (`p50 = 0.250, p90 = 0.539`) in both PF and DEC.
 
-| Window $M$ | PF Unique Mean (`p50 / p90`) | DEC Unique Mean (`p50 / p90`) | i.i.d. Uniform Baseline | DEC Ratio vs i.i.d. | **Exact DEC Weight Reuse (`10M / |U|`)** |
+| Window $M$ | PF Unique Mean (`p50 / p90`) | DEC Unique Mean (`p50 / p90`) | i.i.d. Uniform Baseline | DEC Ratio vs i.i.d. | **Exact DEC Weight Reuse (`10M / \|U\|`)** |
 |---:|---:|---:|---:|---:|---:|
 | `2` | `16.29 (16 / 20)` | `16.22 (16 / 20)` | `19.80` | `0.819×` | `1.23×` |
 | `4` | `26.59 (27 / 34)` | `25.37 (25 / 32)` | `38.84` | `0.653×` | `1.58×` |
