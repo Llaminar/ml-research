@@ -552,3 +552,42 @@ Hardware counters on idle `MI50 GPU[1]` (`PCI 0000:8c:00.0`, 60 CUs) **refute th
   - *CUDA `GV_HCFFN` `p3-m5a/m5b` ablations (`sm_86`)*: `P1a hc_down` prefetch (`+1.6/+2.8 µs/L`), `ShDN<32u>` (`+1.1 µs/L` `M=16`), if-converted `FSETP.NAN` (`+5.2/+9.8 µs/L`), inline `asm volatile @ps bra` (serialized `LDG` 2-ahead→1-ahead, `+10.8/+13.5 µs/L`). Also confirmed `491` `CALL.ABS.NOINC __cuda_sm70_shflsync_*` stubs under `-rdc=true` are `BRA.CONV ~URZ`-guarded (zero runtime call when convergent; `~39 KB` cold L1I footprint only).
   - *CUDA `GV_GDN` `gdn_lab3` (`sm_86`)*: `Fused160_Pair`/`Split160` `P1cd` lost to `Fused80` (`7.08/7.58/8.88` vs `8.40/8.81/10.20 µs`); `96`-CTA `float4` `P3b` lost to `160`-CTA unrounded (`9.27/14.16` vs `10.21/16.12 µs`).
   - *CUDA `PF-M2v4` held offline (`-1.33/-2.32 ms` `< 5 ms` bar)*: phase X-ray proved `Imma128` `s_ep` + mid-barrier cost `+18..+29 µs` per GEMM (`v5A_2bar_am_stcsf2` recovers `~-8.5..-10+ ms` `0-ULP` standalone).
+
+---
+
+### 7.11 Update (`2026-12-09 04:30Z`) — Full Queue Drained: 6 More Strict `0-ULP` Wins (#30–#35, `qfn-megakernels` `HEAD = d1622031d`, 35 consecutive zero-conflict commits)
+
+- **Win #30 — `d40b3d7ab` (`← cf0c472c6`, `ROCm Task 7`, `12L Verify_QSA M=2..16`, `40/40` dual-arch ELFs `PRIV=0 VS=0`, `0B` diff `gfx1100`, `0/64` diffs, `8/8` `f15` wins):**
+  - `1.00×`-HBM2 `slc` `OvlpLd0` `Pipe=2` QSA Pre+Post + balanced 2-wave `qsa_query` (`63,488 B` LDS, 1 CTA/CU). Quiet `4×MI50 TP=4` `AB+BA` (`SS`, `-n 64`) vs `d1ead66eb`:
+    - `UD-Q4_K_XL` `f15`: **`34.277 → 33.755 ms/step` (`-0.522 ms`, `84.87 → 86.18 tok/s`, `1.0155×`, `4/4`)**
+    - `UD-IQ4_XS` `f15`: **`36.082 → 35.319 ms/step` (`-0.764 ms`, `161.25 → 164.73 tok/s`, `1.0216×`, `4/4`)** (`UD-IQ1_M/S` share `Q6_K` QSA)
+    - Completes all 4 `4×MI50 f15` pillars (`GDN-W4 + Task 5 + HCFFN-M16 + Task 7`: `~-6.0..-6.7 ms/step` on `Q4_K_XL`/`IQ4_XS`, `~-38..-42 ms/step` on `IQ1_M`/`IQ1_S`).
+- **Win #31 — `00dce7992` (`← 419b96c46`, `ROCm c7_iq2_slc`, `Verify_HCFFN` `IQ2_S/XS slc` + `64c4w` + `Pipe=2`/`RMax=8` + `Q2_0 v_perm_b32`, `246/246` ELFs `PRIV=0`, `0/64` diffs, `24/24` target wins):**
+  - Quiet `4×MI50 TP=4` `AB+BA` (`SS`, `-n 64`) vs `c5_m16`:
+    - `UD-IQ1_M`: `f7` **`-0.126 ms` (`4/4`)** | **`f15` `-0.369 ms` (`45.046→44.677, 1.008×, 4/4`)** | `dyn15` **`-0.119 ms` (`4/4`)**
+    - `UD-IQ1_S`: `f7` **`-0.165 ms` (`4/4`)** | **`f15` `-0.310 ms` (`45.596→45.286, 1.007×, 4/4`)** | `dyn15` **`-0.177 ms` (`4/4`)**
+    - *Note on warm-L2 vs cold-L2 transfer:* `f15` delivered full `-0.37/-0.31 ms` vs `-0.42/-0.37` single-GPU cold-L2 prediction, while warm-L2 `4×MI50 f7` delivered clean `-0.12..-0.18 ms` (vs `-0.75/-0.54` cold-flushed prediction).
+- **Win #32 — `cd0b69b0a` (`← 947a12acd`, `CUDA GV_GDN m2`, `11/11` `sm_86` `STACK=0 LOCAL=0`, `EIATTR_FRAME_SIZE=0x0`, smaller `.text` on ALL `E0..E7`, `E8 +0 B`, `0` non-terminal D2H, `0/384` diffs, `6/6` MTP lanes GREEN [`12/12` `B<A`]):**
+  - Block-major Q8 staging (`bm_p2`/`bm_p4`), `mma.sync.aligned.m16n8k16.s8` `Q6_K`, `fastQ56Tile16Kb16`, fused `M=1` `P1cd` (`-1 grid.sync()`), delegating promoted `FP32` `hc_injection` to `Common.cuh`. Quiet `2×RTX 3090 TP=2` `AB+BA` vs `m1`:
+    - `UD-IQ1_S`: `nomtp64` **`7.236 ms/tok` (`138.19 t/s`, PASS `≤7.25`)** | `f7` **`-0.050 ms/tx`** | **`f15` `-0.382 ms/tx` (`28.573→28.191, 144.91 t/s`)** | `dyn15` **`-0.045 ms/tx`**
+    - `UD-IQ1_M`: `nomtp64` **`7.401 ms/tok` (`135.12 t/s`, PASS `≤7.45`)** | `f7` **`-0.028 ms/tx`** | **`f15` `-0.288 ms/tx` (`29.106→28.818, 170.84 t/s`)** | `dyn15` **`-0.014 ms/tx`**
+- **Win #33 — `8d2a406e7` (`← e3a00dffd`, `CUDA PF-M2v6`, `100/100` `sm_86` `STACK=0 LOCAL=0`, `97/97` `FRAME_SIZE=0x0`, `≥+7.75 KB` `.text` headroom, `0` non-terminal D2H, `0/384` diffs, **`36/36` `PF595` iters faster**):**
+  - `H=2560 FP32`-injection `P1_NormQ8` fast path (`-32.8 µs/L` swing!), `BK=64` double-buffered `HCDown`/`SharedDown`, non-volatile `cp.async.cg` async-meta `Imma128` (`10/10` GEMMs faster), zero-div `FusedHCUpCtrl`, `NoBpIQ9B`. Quiet `2×RTX 3090 TP=2` vs `pf_m1v2`:
+    - `UD-IQ1_S` `nomtp64 PF595`: **`180.55 → 174.22 ms` (`-6.33 ms`, `3,295.4 → 3,415.2 tok/s`, `1.0363×`, `6/6`)** (`camp384` `12/12`: `-5.43 / -5.36 / -6.23 / -4.82 ms`)
+    - `UD-IQ1_M` `nomtp64 PF595`: **`182.98 → 174.97 ms` (`-8.01 ms` / `SS -8.20 ms`, `3,251.8 → 3,400.6 tok/s`, `1.0458×`, `6/6`)** (`camp384` `12/12`: `-7.34 / -6.28 / -7.01 / -6.94 ms`)
+    - Combined w/ `PF-M1v2` (`f2bd95444`): **`-10.4 ms` `IQ1_S` (`184.60→174.22`)**, **`-13.2 ms` `IQ1_M` (`188.16→174.97`)** — both mixes now **`> 3,400 tok/s`**.
+- **Win #34 — `fd34d43b9` (`← fa93dda8a`, `CUDA GV_HCFFN P3-M5`, `46/46` `sm_86` `STACK=0 LOCAL=0`, `46/46` `FRAME_SIZE=0x0`, `GDN E8 = 1,237/1,264 KB`, `0` non-terminal D2H, `0/384` diffs, **`10/10` lanes GREEN**):**
+  - 4-ahead unrolled `verifierSharedGateDotWarp` (also cuts `M=1` `-58..-63 µs/tok`), fused `ShGU32` pre-Q8 + `m16n8k32.s8` `SharedDown`, 8-warp double-buffered `TopK`, transposed-Q8 `dp4a.u32.s32` / `mma.u8.s8` `Q2_0` Down, `Unr5Rot3` `IQ2_XXS` + pre-loop NaN/neg-subnormal guard (`24/24` synthetic `0-DIFF`). Quiet `2×RTX 3090 TP=2` `AB+BA` vs `p3_m4`:
+    - `UD-IQ1_S`: `nomtp64` **`7.183 ms/tok` (`139.22 t/s`, PASS `-67 µs`!)** | `off` **`-0.058`** | `f7` **`-0.014` (`16.446`)** | **`f15` `-0.242 ms/tx` (`25.426, 160.67 t/s`)** | `dyn15` **`-0.014` (`15.417`)**
+    - `UD-IQ1_M`: `nomtp64` **`7.358 ms/tok` (`135.91 t/s`, PASS `-92 µs`!)** | `off` **`-0.063`** | `f7` **`-0.082` (`16.513`)** | **`f15` `-0.327 ms/tx` (`25.467, 193.32 t/s`)** | `dyn15` **`-0.056` (`15.024`)**
+- **Win #35 — `d1622031d` (`← c99a4131f`, `ROCm m1-ple-hcffn-w2b`, `264/264` dual-arch ELFs `PRIV=0`, `0/64` diffs all mixes, **`40/40` target `IQ1`+`f15` `SS` iters faster**):**
+  - `1.00×`-HBM2 `slc` `BF16` `PLE` (`M=7` cold-L2 **`893→191 µs, 4.67×`**), `IQ4_NL` `HCHead` (`1.85–3.09×` for MTP; `Q8_0` SHA-256 byte-identical), and `Verify_GDN` `M=16` / `Q5_K` / `Q6_K` `slc` + `P7 Q5_K Pipe=3` (`Q8_0 M=8` reverted to SHA-256 byte-identical after paired `rocprofv3` proved `0.00 µs` gain over `7,488` calls and `-270 KB` `.so`). Quiet `4×MI50 TP=4` `AB+BA` (`SS`, `-n 64`) vs `b53affb3b`:
+    - `UD-IQ1_M` (`16/16`): `off` **`7.115→6.998 ms/tok` (`-0.117 ms`, `142.89 t/s`)** | `f7` **`-0.127 ms`** | `f15` **`-0.212 ms`** | `dyn15` **`-0.133 ms`**
+    - `UD-IQ1_S` (`16/16`): `off` **`7.051→6.963 ms/tok` (`-0.088 ms`, `143.61 t/s`)** | `f7` **`-0.165 ms`** | `f15` **`-0.218 ms`** | `dyn15` **`-0.157 ms`**
+    - `UD-Q4_K_XL` `f15` **`-0.041 ms` (`4/4`)**, `f7` **`-0.014 ms` clean (`4/4`)** | `UD-IQ4_XS` `f15` **`-0.042 ms` (`4/4`)**, `f7` flat (`+0.007`).
+- **Key engineering & negative lessons logged:**
+  - *`PreparedWeightRepresentationContract` `FP32` promotion of `hc_*_inject`:* On CUDA, `BF16`-only fast paths ran `0/96` layers (costing `-3.0 ms` in `PF-M2v5` until fixed in `PF-M2v6`), and a custom `#pragma unroll 1` `FP32` injection loop regressed `GV_GDN` `f7`/`dyn15` by `+2.57 µs/L` until deleted in `m2 v4a` (`cd0b69b0a`). Always verify promoted runtime encodings!
+  - *MI50 `slc` warm-L2 caveat & `rocprofv3` forensics (`ad0dc71c9` held → `c99a4131f` passed):* Synthetic cold-L2 `6L` microbenches overstated `Q8_0 M=8` `GDN` `slc` by `~0.35 ms` purely from allocation/clock alignment (`0.00 µs` real gain on `4×MI50` paired `rocprofv3`); also verified `IQ4_NL --no-mtp M=1` bimodal P-state steps (`±90..126 µs`) on unchanged binaries (`0/74` kernels touched).
+  - *CUDA `GV_HCFFN` rejects:* `P2a sm_meta` dedicated-SM (`+5.3..+5.9 µs/L` from sequential `Extra1Col`), dropping `tid==224` `fetch_next` (`NoW7Pref +2.4..+4.2 µs/L` on `IQ2_XS/S`), `Q2_0 HW16` cross-expert prefetch (`+0.0 µs`, ALU/decode-bound — solved by transposed-Q8 `dp4a.u32.s32` instead).
+  - *CUDA `GV_GDN` rejects:* `BalSM` half-tile split regressed `+1..+3 µs/L` under full `-rdc=true` (`L1I` footprint) vs pure topology-general `bm_p2+bm_p4`.
+  - *Next:* Combined dual-backend `HAVE_CUDA=ON HAVE_ROCM=ON` Release stacked checkpoint (`lib_d1622031d.so`, `16` new commits since `lib_e9fbff330.so`) now running across all 5 ROCm + 2 CUDA mixes.
