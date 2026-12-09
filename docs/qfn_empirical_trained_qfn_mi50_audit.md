@@ -509,3 +509,46 @@ Hardware counters on idle `MI50 GPU[1]` (`PCI 0000:8c:00.0`, 60 CUs) **refute th
   - **Track 53 (`ROCmQwenSparseScreening.cuh` wider LDS pool staging / 3-kernel cooperative refine) → `NO-GO` (`< 3.0 ms` ceiling on MI50):** `32×64 +0.18 ms`, `16×128 -0.05 ms`, `all8/hist2048 -0.05 ms`, `pipe2/uint4/qreg2c +50..+190 µs/L`, 3-kernel cooperative `RWin=8/16` **`0.43–0.77×`** (`+32 MiB` score pass + loss of `dyn_tL`); `fp32_refine` is `55–63%` (`3.75–6.25 ms`), `hist_pass1` only `6–9%` (`0.60 ms`). *(In contrast, initial RTX 3090 probe shows CUDA `SingleCTA 3-k` beats shipped 4-kernel `refineActive32` **`1,134.6 → 813.1 µs/L (-3.86 ms/12L)`** — prototyping `IMMA m16n8k32` now!)*
 - **Staged `ROCm c6_ret_iq1` (`f166b4ab8`, `217/217 0-DIFF`, `258/258` ELFs `PRIV=0`):** dynamic integer work queues in `PrefillGDN`+`QSA` + fast `BF16`/`IQ4_NL` `1L PLE` (`2.45×`) → additive `PF595` wins across all 5 mixes: **`Q4_K_XL -2.33 ms`, `IQ4_XS -3.34 ms`, `IQ4_NL -5.29 ms`, `IQ1_M -5.72 ms`, `IQ1_S -6.24 ms`**.
 - **Silicon-floor proof (`M=1 96L fullNativeHCFFNPrefix`, `MI50 GPU[0]`):** back-to-back `12L` captured HIP graph (no artificial L2 flush) measures `16.64–16.96 µs/L` vs `16.48 µs` bare-metal burst+barrier floor (**`97–99%` of silicon floor!**); all 18 variants rejected (2-bar fused Norm+HCDown `+2.0..+3.3 µs/L`, scalar K$ `+0.5..+0.7 µs/L`, `3/4`-pass preload `+0.4..+0.9 µs/L`; impossible delete-the-phase oracle sum `-0.167 ms/96L`).
+
+---
+
+### 7.10 Update (`2026-12-09 01:02Z`) — Dual-Backend Long-Context QSA Real E2E Wins (`-182 ms` ROCm / `-557 ms` CUDA @33.3K) & `4×MI50 PF595` Cascade (`qfn-megakernels` `HEAD = 42e6f259e`, 29 local commits, all strict `0-ULP` / `memcmp == 0`)
+
+- **Win #26 — `919e6293c` (`← d1ead66eb`, `ROCm Task 6 / Option B`, `PF595 PrefillHCFFN`, `154/154` dual-arch ELFs `PRIV=0 VS=0`, `0/64` diffs all 5 mixes, `0` PerfStats anomalies):**
+  - Quiet `4×MI50 (gfx906, TP=4)` `AB+BA` (`--no-mtp --no-prefix-cache`, `-n 64`, `24/24` iters faster on first 4 mixes) vs exact parent `7f30d03eb`:
+    - `IQ4_NL`: **`249.72 → 234.02 ms` (`-15.70 ms`, `2,382.7 → 2,542.5 tok/s`, `1.067×`)**
+    - `UD-IQ1_S`: **`263.99 → 257.89 ms` (`-6.09 ms`, `2,253.9 → 2,307.1 tok/s`, `1.024×`)**
+    - `UD-IQ1_M`: **`262.56 → 258.05 ms` (`-4.51 ms`, `2,266.2 → 2,305.8 tok/s`, `1.017×`)**
+    - `UD-IQ4_XS`: **`238.91 → 238.61 ms` (`-0.30 ms`, `2,493.6 tok/s`, PASS `≤242.2`)**
+    - `UD-Q4_K_XL`: **`226.10 → 226.04 ms` (`-0.06 ms`, `2,632.3 tok/s`, flat, PASS `≤226.3`)**
+- **Win #27 — `a6f2c9750` (`← efbb918c8`, `ROCm Long-PF K2x64`, `FA2Sparse1Row`, `304/304` dual-arch ELFs `PRIV=0 VS=0`, `0` token diffs after `33.3K` FP16-KV prefill, `0` PerfStats anomalies):**
+  - Quiet `4×MI50 (gfx906, TP=4)` `AB+BA` real E2E long-context prefill (`UD-Q4_K_XL`, FP16 KV, `M=512` chunks, **`15/15` = `100%` paired iters faster**) vs exact parent `56c39439d`:
+    - **`17,489` tok (`30` sparse chunks):** **`6,846.90 → 6,761.58 ms` (`-85.32 ms`, `2,554.3 → 2,586.5 tok/s`, `1.0126×`, `-2.84 ms/sparse-chunk`)**
+    - **`33,291` tok (`61` sparse chunks):** **`13,216.39 → 13,034.27 ms` (`-182.12 ms`, `2,518.9 → 2,554.1 tok/s`, `1.0140×`, `-2.99 ms/sparse-chunk`)**
+    - **`595` tok canary (`prefix < 2051`):** `226.12 → 225.88 ms` (`-0.24 ms`, `2,634.2 tok/s`, `0/64` diffs)
+- **Win #28 — `44c339871` (`← 25d75b88f`, `CUDA Long-PF QSA`, `151/151` `sm_86` `STACK=0 LOCAL=0`, `max_text 103.25 → 97.25 KB`, `.so -56,320 B`, `0` non-terminal D2H, `0` diffs after `33.3K` FP16-KV prefill):**
+  - **Architecture note for README (`Track 56` superseded on CUDA too):** `screenPoolsQ8Imma32x64BF16<256>` (native `sm_80+` `mma.sync.aligned.m16n8k32` + XOR-swizzled SMEM + outward-rounded BF16 packer) + upgraded `refineAndSelectSingleCTAKernel` (`2,048`-bin dual-cutoff `(t_L, t_H)` histogram, `REG 80→64`, `TEXT 97.9→57.6 KB [-40.3 KB]`) **retires the superseded 4-kernel Track 56 CUDA prefill path** (`screenPoolsQ8Tiled32x32<256>`, `histLo9PrefillKernel`, `refineActiveRowSparse32Kernel<512>`, `selectRefinedSingleCTAKernel`); paired with 4-stage `128B cp.async.cg` XOR-swizzled `FA2Sparse1RowTC` (64-bit addressing; all `M≤16` decode kernels `+0 B` untouched).
+  - Quiet `2×RTX 3090 (sm_86, TP=2)` `AB+BA` real E2E long-context prefill (`UD-IQ1_S`, FP16 KV, `M=512` chunks, **`12/12` = `100%` long-PF iters faster**) vs exact parent `efbb918c8`:
+    - **`17,489` tok (`35` chunks):** **`5,461.07 → 5,148.64 ms` (`-312.43 ms`, `3,202.9 → 3,397.0 tok/s`, `1.0607×`; `SS -309.49 ms`, `-11.46 ms/chunk >4K`)**
+    - **`33,291` tok (`66` chunks):** **`10,597.27 → 10,039.95 ms` (`-557.33 ms`, `3,141.6 → 3,316.0 tok/s`, `1.0555×`; `SS -559.83 ms`, `-9.65 ms/chunk >4K`)** — `33.3K` now runs faster in `tok/s` than `PF595`!
+    - **`595` tok canary:** `181.83 → 181.48 ms` (`-0.36 ms`, `3,278.7 tok/s`, `0/64` diffs)
+  - Isolated cold-L2 `64K M=512` `12L` (`151/151` `memcmp == 0`, RTX 3090): Indexer `2.04–2.64×` (`-5.32..-7.42 ms/12L`; `8K` `3.124×` `-6.32 ms`), `FA2Sparse1RowTC` TP1 **`-2.43..-2.64 ms/12L` (`1.15–1.18×`, `1,607–1,755 GB/s` eff.)** → combined `12L` TP2 `-5.47..-7.57 ms` (`1.500×`), **TP1 `-7.96..-10.06 ms` (`1.474×`)**.
+- **Win #29 — `42e6f259e` (`← f166b4ab8`, `ROCm c6_ret_iq1`, `PF595 GDN+QSA+PLE`, `258/258` dual-arch ELFs `PRIV=0 VS=0`, `0/64` diffs all 5 mixes, `0` PerfStats anomalies):**
+  - Quiet `4×MI50 (gfx906, TP=4)` `AB+BA` (`--no-mtp --no-prefix-cache`, `-n 64`, **`30/30` `ALL3` & `20/20` `SS` iters faster!**) vs exact parent `6d47250eb` (completely disjoint files from `919e6293c`, purely additive!):
+    - `UD-Q4_K_XL`: **`225.99 → 224.19 ms` (`-1.80 ms`, `2,654.0 tok/s`, `1.0080×`, PASS `≤226.3`)**
+    - `UD-IQ4_XS`: **`238.62 → 236.34 ms` (`-2.29 ms`, `2,517.6 tok/s`, `1.0097×`, PASS `≤242.2`)**
+    - `IQ4_NL`: **`249.68 → 244.42 ms` (`-5.26 ms`, `2,434.4 tok/s`, `1.0215×`; `~-20.96 ms` projected stacked w/ `919e6293c` → `~228.8 ms`)**
+    - `UD-IQ1_M`: **`262.39 → 257.66 ms` (`-4.73 ms`, `2,309.3 tok/s`, `1.0184×`; `~-9.24 ms` projected stacked → `~253.2 ms`)**
+    - `UD-IQ1_S`: **`263.91 → 258.76 ms` (`-5.15 ms`, `2,299.4 tok/s`, `1.0199×`; `~-11.24 ms` projected stacked → `~252.7 ms`)**
+- **Pre-audited ROCm decode/MTP queue (staged, awaiting `verifier` `AB+BA` gate — all `0B` dual-arch spills, `memcmp == 0`):**
+  - `Task 7` (`cf0c472c6`, `12L Verify_QSA M=2..16`): cold-L2 `Q6_K M=16 -0.664 ms` (`+q -0.762 ms, 1.46×`), `M=9..15 -0.585..-0.714 ms`, `Q8_0 M=16 -0.406 / -0.495 ms`.
+  - `c7_iq2_slc` (`419b96c46`, `Verify_HCFFN` `IQ2_S/XS` `slc` bypass `buf_slc 27→90` + `64c4w` + `Pipe=2`/`RMax=8` + `Q2_0 v_perm_b32`): cold-L2 `M=8 (f7)` **`UD-IQ1_M -0.750 ms` (`1.109×`), `UD-IQ1_S -0.535 ms` (`1.080×`)** & `M=16 (f15)` `-0.423 / -0.370 ms` *before* `4×MI50` L2-bypass bonus.
+  - `m1-ple-hcffn-w2` (`ad0dc71c9`): `BF16 PLE` (`M=7` **`893→191 µs, -702 µs, 4.67×`**, `M=8 -115`, `M=16 -142`, `M=1 -82 µs`) + `HCHead IQ4_NL` (`-79..-111 µs`) + `36L Verify_GDN slc` (`M=8 Q8/Q6 -0.345/-0.371 ms/36L`, `M=16 -0.05..-0.22 ms`).
+- **New negative proofs / rejects / sibling audit verdicts:**
+  - *ROCm `FA2Sparse1Row` (`a6f2c9750`) round 2 (`MI50 GPU[1]`)*: **`NO-GO`** — `916–930 GB/s = 66%` of `1,398.1 GB/s` bare-metal L2→CU `uint4` floor (`QK+PV = 929 µs`).
+  - *ROCm `selectedAttentionFP16Tiles33*` (decode/MTP, `64K cnt=2048`)*: **`NO-GO`** — already full 256B K / 512B V contiguous, `LDSBankConflict = 0.00`; TP4 total only `0.37/0.66/0.99 ms/12L` at `M=1/8/16`.
+  - *ROCm `selectedAttentionFP16PrefillFA2` (dense `prefix < 2051`)*: deferred (same 32B K half-cacheline `1.50×` overfetch, `LDSconf = 11.85`; `PF595` ceiling `~-0.9 ms`, full 4-chunk dense ramp `~-3.1 ms` one-time).
+  - *ROCm `PrefillHCFFN` Wave 2*: dropped (`-1.02..-1.52 ms`, below `5.0 ms` prefill bar).
+  - *CUDA `GV_HCFFN` `p3-m5a/m5b` ablations (`sm_86`)*: `P1a hc_down` prefetch (`+1.6/+2.8 µs/L`), `ShDN<32u>` (`+1.1 µs/L` `M=16`), if-converted `FSETP.NAN` (`+5.2/+9.8 µs/L`), inline `asm volatile @ps bra` (serialized `LDG` 2-ahead→1-ahead, `+10.8/+13.5 µs/L`). Also confirmed `491` `CALL.ABS.NOINC __cuda_sm70_shflsync_*` stubs under `-rdc=true` are `BRA.CONV ~URZ`-guarded (zero runtime call when convergent; `~39 KB` cold L1I footprint only).
+  - *CUDA `GV_GDN` `gdn_lab3` (`sm_86`)*: `Fused160_Pair`/`Split160` `P1cd` lost to `Fused80` (`7.08/7.58/8.88` vs `8.40/8.81/10.20 µs`); `96`-CTA `float4` `P3b` lost to `160`-CTA unrounded (`9.27/14.16` vs `10.21/16.12 µs`).
+  - *CUDA `PF-M2v4` held offline (`-1.33/-2.32 ms` `< 5 ms` bar)*: phase X-ray proved `Imma128` `s_ep` + mid-barrier cost `+18..+29 µs` per GEMM (`v5A_2bar_am_stcsf2` recovers `~-8.5..-10+ ms` `0-ULP` standalone).
