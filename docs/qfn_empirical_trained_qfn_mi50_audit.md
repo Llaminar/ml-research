@@ -692,3 +692,144 @@ Direct empirical verification of **Batch 19 (Tracks 58–61, `ml-research@bc1aee
 - **`4×MI50` `Q2_0` Double-Penalty & 1-ULP `fmaf` MoE Router Cascade Discovery:**
   - Root-caused `100%` of the remaining `+16–17 ms` `UD-IQ1_M/S` vs `UD-IQ4_XS` `PF595` gap: raw GGUF `Q2_0` `64`-elem source-block alignment forced `Fr=640` onto unequal `[128, 128, 192, 192]` (`bpr = 4, 6`) on `46–48/48` layers, creating both a `+20%` `Fr=192` AllReduce straggler AND dropping all 4 GPUs out of `ROCmRetainedPrefillHCFFN` `DualOut` (`bpr == 5` guard).
   - Generalizing `DualOut` to `bpr <= 6` uncovered a **latent `fmaf` vs `mul+add` 1-ULP MoE router cascade**: on `UD-IQ4_XS` (`2` `Q2_0` layers, `512` experts, top-10 hard routing across `48L`), a single 1-ULP `fmaf` difference in `DualOut<26>` produced **`max_KL = 0.155` (`15.5%`), `max|dL| = 1.641`** despite `0/64` greedy token diffs (and collapsed `UD-IQ1_S` into a `<|im_start|>` loop). Switching that single line to exact `device_fp32_contract` `mul+add` (`0060b0fc9`, entering `verifier`) restored **`mean_KL = 0.000e+00, max_KL = 0.000e+00, max|dL| = 0.000e+00`** across all `16/16` rows (`3.97M` logits) while self-gating **`UD-IQ1_M 253.01 → 239.93 ms (-13.08 ms)`** and **`UD-IQ1_S 252.45 → 239.46 ms (-12.99 ms)`** (`0/64` diffs, `152/152` dual-arch `0B` spills).
+
+---
+
+## 9. Full-Model Live-Inference Numerical Anatomy of Trained `Qwen3.8-Flash-Next` (`UD-Q4_K_XL`, All 48 Layers × 658 Tokens, `2026-12-09 11:45Z`)
+
+> **Machine-Readable Companion Dataset:** [`docs/qfn_live_numerical_profile_q4kxl.json`](./qfn_live_numerical_profile_q4kxl.json) (`1.63 MB`, schema `qfn.live_numerical_profile.v1`) contains all per-layer (`L0..L47` + `FINAL_NORM` + `LM_HEAD` + static `MTP blk.48`), per-HC-site (`96` sites), per-head SVD (`1,728` matrices), and prefill-vs-decode summary statistics. Research agents should load this JSON directly when formulating or falsifying theorems rather than assuming synthetic Gaussian, scalar-mHC, or uniform-rank models.
+
+**Capture & Cross-Verification Protocol:** Single unsplit CPU FP32 reference capture (`UD-Q4_K_XL`, `prompt595.txt` = `595` prefill tokens + `63` autoregressive greedy `M=1` decode steps = `658` tokens / `64` `LM_HEAD` predictions; `LLAMINAR_QFN_RETAINED_CPU_MEGAKERNELS=0`, `0` NaN/Inf). Independent cross-verification:
+- GDN exact FP64 replay vs dumped `GDN_RECURRENCE/output` across all `36L × 48 heads × 658 tokens`: **`max_abs_err = 5.960e-7`**, **`max_rel_l2 = 3.260e-7`**.
+- `RESIDUAL_WRITE/block` vs branch output (`gdn_out_proj` / `wo_proj` / `MoE combined_output`) and `FINAL_NORM` vs `LM_HEAD/hidden_states`: **`0.0` max diff**.
+- Exact FP64 `x @ W_router.T` vs dumped CPU FP32 top-10 experts: `99.93%` PF / `99.90%` DEC exact match (the `0.07–0.10%` diff is itself caused by the sub-`1e-5` boundary margins quantified in `§9.3`).
+
+### 9.1 Exact Architectural Ground Truth (Preventing False Model Assumptions)
+
+Before stating any theorem on QFN's residual or PLE structure, note three exact architectural facts verified directly against trained GGUF weights and live execution:
+1. **Exact Dimensions:** $K = 4$ HyperConnection (Generalized-Residual) streams × **$d = 2560$** (flattened width `10,240`), `48` layers (`36` GDN + `12` QSA at `L3, 7, 11, ..., 47`), `512` routed MoE experts (`top-10` active) + `1` gated shared expert per layer, `16` GDN key heads / `48` GDN value heads (`d_k = d_v = 128`), `248,320` vocabulary.
+2. **Exact Generalized-Residual Equations (`M_l ≡ I_4` Identity Theorem):** QFN has **NO $4 \times 4$ cross-stream trunk mixing matrix** (unlike scalar mHC). Trunk propagation is strictly identity-mixed across streams:
+   $$H_{\ell+1,b}(t) = H_{\ell,b}(t) + w_{\text{post},\ell}(t)[b]\,\Delta h_\ell(t), \quad b \in \{0,1,2,3\}$$
+   Therefore, linearly $M_\ell \equiv I_4$ identically ($\rho(M_\ell)=1, \|M_\ell - I_4\|_F = 0$, Birkhoff/doubly-stochastic defect $= 0$, $\kappa(M_\ell) = 1$, negative entries $= 0$). Cross-stream coupling occurs *exclusively* through the branch read/write bottlenecks:
+   - **Read (`w_pre`)** is a **per-channel dynamic rank-320 bottleneck** ($W_{\text{down}} \in \mathbb{R}^{320 \times 10240}$, $W_{\text{up}} \in \mathbb{R}^{10240 \times 320}$): $w_{\text{pre},\ell}(t)[b,c] = \frac{1}{4}\sigma\!\left(W_{\text{up}}\,\text{SiLU}(W_{\text{down}}\tilde{H}_\ell(t)/4)\right)_{b,c} \in (0, 0.25)$.
+   - **Write (`w_post`)** is a **per-branch dynamic scalar gate** ($W_{\text{inj}} \in \mathbb{R}^{4 \times 10240}$): $w_{\text{post},\ell}(t)[b] = 2\sigma\!\left((W_{\text{inj}}\tilde{H}_\ell(t))[b]/4\right) \in (0, 2)$.
+3. **Per-Layer Embeddings (`PLE`) Only at Layer 1:** `qwen4exp.ple.layers = [1]` — PLE executes **once**, between `L0_ffn` and `L1_attn` (NOT across all 48 layers).
+
+### 9.2 HyperConnections (`K = 4`), Post-Projection Residuals, Persistent Outliers & PLE (`96` Sites)
+
+#### 4-Stream HC State Matrix $H_\ell \in \mathbb{R}^{4 \times 2560}$ Across Depth (`595` PF / `63` DEC)
+
+| Site | PF Stream L2 `[b0, b1, b2, b3]` | `max/min` | Normalized SVs `[σ1..σ4]` | PF `erank` | `srank` | `top1` | `top2` | `κ = σ1/σ4` | PF `offcos` | DEC `erank / offcos` |
+|---|---|---:|---|---:|---:|---:|---:|---:|---:|---|
+| `H0_expand` | `[0.2, 0.2, 0.2, 0.2]` | `1.00` | `[1.00, 0.00, 0.00, 0.00]` | `1.00` | `1.00` | `1.000` | `1.000` | `∞` | `+1.000` | `1.00 / +1.000` |
+| `L00_ffn` | `[0.2, 0.2, 0.7, 0.2]` | `3.74` | `[1.00, 0.42, 0.00, 0.00]` | `1.52` | `1.18` | `0.851` | `1.000` | `∞` | `+0.679` | `1.50 / +0.661` |
+| `L01_attn` (post-PLE) | `[0.2, 0.6, 1.7, 0.3]` | `8.47` | `[1.00, 0.34, 0.13, 0.04]` | `1.50` | `1.18` | `0.868` | `0.984` | `28.9` | `+0.430` | `1.23 / +0.502` |
+| `L03_attn` | `[0.2, 0.6, 2.1, 0.6]` | `9.98` | `[1.00, 0.32, 0.20, 0.08]` | `1.63` | `1.18` | `0.861` | `0.957` | `12.9` | `+0.258` | `1.35 / +0.311` |
+| `L15_attn` | `[1.1, 1.0, 2.1, 2.6]` | `3.30` | `[1.00, 0.76, 0.37, 0.22]` | `2.66` | `1.78` | `0.568` | `0.891` | `5.0` | `+0.257` | `2.54 / +0.282` |
+| `L23_attn` | `[1.6, 2.0, 3.0, 3.2]` | `2.21` | `[1.00, 0.78, 0.44, 0.32]` | `2.95` | `1.91` | `0.528` | `0.844` | `3.3` | `+0.191` | `2.76 / +0.204` |
+| **`L31_ffn` (Peak)** | `[3.5, 2.7, 3.0, 4.0]` | **`1.63`** | **`[1.00, 0.68, 0.58, 0.34]`** | **`3.17`** | **`1.92`** | **`0.523`** | **`0.762`** | **`2.9`** | **`+0.169`** | **`3.11 / +0.177`** |
+| `L43_attn` | `[21.4, 18.2, 2.9, 10.1]` | `7.80` | `[1.00, 0.51, 0.30, 0.11]` | `2.15` | `1.37` | `0.732` | `0.924` | `9.3` | `+0.242` | `2.23 / +0.241` |
+| `L47_ffn` | `[35.4, 55.6, 7.7, 15.1]` | `7.40` | `[1.00, 0.44, 0.18, 0.08]` | `1.81` | `1.24` | `0.807` | `0.967` | `12.5` | `+0.565` | `1.80 / +0.556` |
+| `H48_post_L47` | `[34.9, 54.8, 8.0, 14.5]` | `7.07` | `[1.00, 0.46, 0.20, 0.09]` | `1.86` | `1.26` | `0.795` | `0.962` | `11.6` | `+0.487` | `1.82 / +0.506` |
+
+- **Bell-Curve Stream Specialization & Orthogonal Stream `b2`:** Stream effective rank rises `1.00 → 3.17` (`L31_ffn`, near-4-way independence, `κ = 2.9`) before re-converging `3.17 → 1.81` in `L39..L47` as `b0, b1` surge `10–20×`. Across `L15..L43`, **Stream `b2` is orthogonal/anti-correlated to `{b0, b1, b3}`** (`L31_attn` cosine: `b0-b1=+0.502, b1-b3=+0.670, b0-b3=+0.322`, vs **`b2-{b0,b1,b3} = [-0.103, -0.087, -0.120]`**). Sink token `t = 0` diverges sharply in mid-layers (`b0` `3–5×` body, `erank 1.72..1.97` vs `2.67..3.08`).
+- **Dynamic, 1-Stream-Sparse HC Operators (`96` sites):**
+  - `w_pre`: genuinely input-dynamic (`g_logit_dyn_relL2 = 0.441 PF / 0.442 DEC [0.21..0.68]`, `sig_dyn_relL2 = 0.252 / 0.258`), strong branch (`br_std = 0.260`) and channel (`ch_std = 0.200`) selectivity; static `hc_down/up` weights are high-rank (`erank 141..251 / 320` down, `109..181 / 320` up — **refuting naive static-HC or ultra-low-rank HC-gate approximations**).
+  - `w_post`: **`sum(w_post) = 1.345 PF / 1.376 DEC [0.04..5.69]`** (NOT `4.0`), strongly **1-stream sparse** on attention (`69–74%` of write weight into 1 dominant stream, e.g. `L03_attn = [0.005, 0.000, 0.001, 0.077]`, `L31_attn = [0.615, 0.007, 0.000, 0.003]`), while `MoE` boosts `sum(w_post) = 2.03` (`3.1×` attn) to compensate `8×` smaller raw `‖Δh‖`. Dynamic across tokens (`wp_dyn_relL2 = 0.273 / 0.290`). Effective signed rank-1 coupling $J_{\text{eff}} = I_4 + \alpha_s w_{\text{post}}\bar{w}_{\text{pre}}^\top$ stays near-identity (`ρ = 1.0026 [max 1.073]`, `‖J - I‖_F = 0.0045`, `κ = 1.0044`).
+
+#### Post-Projection Residual Geometry, Persistent Super-Channels & Quantization Floors (`PF / DEC`)
+
+| Family (`N` L) | `‖Δh‖ / ‖h_read‖` | `‖w_post·Δh‖ / ‖H‖` | `cos(h_read, Δh)` | Crest (mean / max) | Excess Kurt (mean / max) | `E_top1 / top8 / top32` | `FP16` dB (`ovf`) | `BF16` dB | `Q8_0` dB (mean / min) | `INT8` dB (mean / min) |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|---:|
+| **`GDN_o_proj` (36L)** | `0.184 / 0.179` | **`0.286`** | `-0.007 / -0.029` | `6.49 / 39.3` | `3.4 / 939` | `1.9% / 7.2% / 16.7%` | `73.7 (0)` | `55.6` | **`44.1 / 38.5`** (`0.63%`) | `37.1 / 21.0` (`1.47%`) |
+| **`QSA_o_proj` (12L)** | `0.265 / 0.282` | **`0.168`** | **`-0.203 / -0.193`** | `5.88 / 13.6` | `2.6 / 18` | `1.4% / 6.8% / 17.1%` | `73.7 (0)` | `55.6` | **`44.1 / 41.0`** (`0.63%`) | `37.7 / 30.2` (`1.34%`) |
+| **`MoE_FFN` (48L)** | `0.033 / 0.033` | **`0.202`** | `+0.083 / +0.068` | `4.75 / 38.1` | `0.9 / 819` | `1.0% / 4.6% / 12.3%` | `73.7 (0)` | `55.6` | **`45.0 / 40.0`** (`0.57%`) | `39.7 / 21.1` (`1.08%`) |
+| **`FINAL_NORM` (1L)** | — | — | — | **`15.1 / 36.2`** | **`47.5 / 67.1`** | **`9.9–11.9% / 24.7–32.0%`** | `73.7 (0)` | `55.6` | **`42.1 / 41.5`** | **`29.7 / 28.6`** |
+
+- **Step-Size Regulation & Branch Alignment:** Despite an `8×` gap in raw `‖Δh‖ / ‖h_read‖`, `w_post` regulates trunk-relative step size tightly to `0.17–0.29` across all 3 families. **`QSA_o_proj` is systematically anti-aligned (`cos = -0.20`)** (residual cancellation/error-correction), vs orthogonal `GDN` (`-0.01`) and positively aligned `MoE` (`+0.08`).
+- **PLE (`L1`) Super-Channel Seeding & Symmetry Breaking:** `‖PLE‖ / ‖H‖ = 0.486 PF / 0.375 DEC`, `93–100%` dominated by `ple_conv1d` (`tap_rms = [0.0028, 0.0029, 0.0037, 0.0381]` -> `98%` energy on current token `t = 0`), while `ple_gate` contributes only `0.035 / 0.024`. PLE is **hyper-spiky (`crest = 38.8 / 48.5 [max 54.5]`, `excess kurtosis = 1,048 / 1,853 [max 2,451]`)**, concentrating **`59.2%` of energy in 8 of `10,240` channels** (`(b2,1682), (b2,579), (b2,36), (b2,268), (b1,192), (b1,788), (b0,728), (b1,951)`). This immediately breaks early-layer stream collapse (`erank 1.161 → 1.503`, `offcos +0.706 → +0.430`) and **seeds the persistent trunk super-channels (`192, 728, 951`)**: `Trunk_mean4` adjacent-layer top-16 Jaccard is **`0.681 PF / 0.658 DEC`**, with **`ch 951`** persisting in top-16 across `35–36/48` trunk, `25–28/36` GDN, `28–37/48` MoE, and `7–8/12` QSA layers (`FINAL_NORM` top-8: `[2187, 2190, 634, 490, 88, 723, 2028, 1027]`, `ch 2187` alone = `10.3–12.1%` energy).
+- **Quantization Floors:** **Zero FP16 overflows** across all `96` sublayers × `658` tokens (`FP16 = 73.7 dB`, `BF16 = 55.6 dB`). Block-32 `Q8_0` (`44.1–45.0 dB`, `min 38.5 dB`) outperforms per-token `INT8` by `+5.3..+12.9 dB` mean and **`+17.5..+19.0 dB`** on spike tokens (`L44_attn` kurt `939`, `L26_ffn` kurt `819`, `PLE` `41.2 vs 24.1 dB`).
+
+### 9.3 MoE Router Perturbation-Flip Theorem, Expert Locality (`MTP` Unions), Shared-vs-Routed & `LMHead` (`48L × 512` Experts)
+
+- **Low-Rank Router Collapse (`48L` FP32 `[512, 2560]` + `MTP blk.48`):** Static router weights exhibit extreme stable-rank collapse (`srank = 2.12..5.15, p50 = 3.13`; `erank p50 = 58.9`; `κ p50 = 86.7`; `blk.48` mirrors this at `srank = 2.80, κ = 173.6`) with severe near-duplicate expert rows (**`pair_cos_max = 0.869..0.992, p50 = 0.964`**, `min ‖w_i - w_j‖_2 p50 = 0.272` vs median `1.017`).
+- **Constant-Near-Zero Boundary Density & Closed-Form Linear Perturbation Flip Theorem:**
+  - Across `28,560` PF and `3,024` DEC token-layers, the top-10/11 logit margin $\Delta_{10,11} = z_{(10)} - z_{(11)}$ is **PF/DEC invariant**: `p01 = 0.00063`, `p10 = 0.0063`, **`p50 = 0.0419 (PF) / 0.0435 (DEC)`**, `p90 = 0.144 / 0.155`, with fractions **`< 1e-4: 0.13–0.17%`, `< 1e-3: 1.52–1.61%`, `< 1e-2: 15.6–15.7%`, `< 1e-1: 79.2–80.5%`** — obeying a strictly constant density $f_\Delta(0^+) \approx 15.7\text{–}16.1$ near zero. (Raw pre-renorm top-10 softmax mass is only `16.7–18.8%`; renorm `w1 = 0.217`, `sum(w1..3) = 0.485`, `w10/w1 = 0.284`, `H/ln(10) = 0.947`.)
+  - With $\mathbb{E}[\sigma_{\text{gap,unit}}] = \mathbb{E}[\|w_{e_{10}} - w_{e_{11}}\|\|x\|/\sqrt{2560}] = 0.5693$, isotropic relative residual perturbation $\epsilon = \|\delta x\|/\|x\|$ obeys (verified against `1.83M`-trial correlated Monte Carlo in $\mathbb{R}^{2560}$):
+    $$P_{\text{flip},1L}(\epsilon) \approx \mathbf{3.568\,\epsilon}, \qquad P_{\text{flip},48L}(\epsilon) = 1 - (1 - 3.568\epsilon)^{48} \approx \mathbf{171.2\,\epsilon}$$
+  - **Empirical 48L Token Flip Rate:** `ε = 1e-6 → 0.0026%`, `ε = 1e-5 → 0.147%`, **`ε = 1e-4 (FP16/BF16-scale) → 1.32% PF / 1.34% DEC`**, **`ε = 1e-3 → 16.0% PF / 15.4% DEC`**, `ε = 1e-2 → 83.5–85.7%`. This mathematically explains why the 1-ULP `DualOut<26> fmaf` difference in `§8.5` cascaded across 48 hard top-10 routers into `max_KL = 0.155`!
+  - **Contrast Theorem vs `LMHead` (`248,320` vocab, `64` steps):** `LMHead` (`Q8_0`, `srank = 5.56, κ = 70.0`) has wide top-1/2 margins (`min = 0.097, p10 = 0.399, p50 = 2.659, p90 = 14.31`, `top-1 = 75.4%` mean / `87.2%` p50, `top-5 = 93.0%` mean / `99.35%` p50, `H p50 = 0.538 nats`), with isotropic 1-σ greedy-flip threshold **`min = 2.90e-2, p50 = 0.804`** (`adversarial min = 5.74e-4, p50 = 1.59e-2`). **The `48L` MoE router cascade is `~100–500×` more perturbation-sensitive than the terminal 248K-vocab `LMHead`!**
+
+#### Expert Load Skew & `M`-Token Window Unique-Expert Unions (`512` Routed Experts, `top-10`)
+
+- **Severe Load Skew & Temporal Locality:** PF (`595` tok): `Gini = 0.812 [0.66..0.92]`, `236.4 / 512 (46.2%)` dead experts, `top-10` experts take `30.0%` (`max 53.9%`) and `top-50` take `65.3%` of dispatches (`max/mean = 29.7×`). DEC (`63` tok): `Gini = 0.876`, `383.1 / 512` untouched, `top-50` take `77.1%` (`max/mean = 29.4×`). Consecutive-token Jaccard $|E_t \cap E_{t+1}|/|E_t \cup E_{t+1}| = \mathbf{0.262}$ (`p50 = 0.250, p90 = 0.539`) in both PF and DEC.
+
+| Window $M$ | PF Unique Mean (`p50 / p90`) | DEC Unique Mean (`p50 / p90`) | i.i.d. Uniform Baseline | DEC Ratio vs i.i.d. | **Exact DEC Weight Reuse (`10M / |U|`)** |
+|---:|---:|---:|---:|---:|---:|
+| `2` | `16.29 (16 / 20)` | `16.22 (16 / 20)` | `19.80` | `0.819×` | `1.23×` |
+| `4` | `26.59 (27 / 34)` | `25.37 (25 / 32)` | `38.84` | `0.653×` | `1.58×` |
+| **`8` (`MTP f7`)** | `43.06 (43 / 57)` | **`40.17 (39 / 52)`** | `74.74` | **`0.537×`** | **`1.99×`** |
+| **`16` (`MTP f15`)** | `67.29 (67 / 91)` | **`64.52 (62 / 86)`** | `138.57` | **`0.466×`** | **`2.48×`** |
+| `32` | `98.44 (98 / 133)` | `97.06 (92 / 130)` | `239.64` | `0.405×` | `3.30×` |
+| `63` | `133.06 (133 / 174)` | `128.85 (122 / 158)` | `364.23` | `0.354×` | **`4.89×`** |
+
+- **Shared-vs-Routed Bookend U-Shape & Inter-Expert Orthogonality (`8` rep layers dequantized, `recon rel_L2 = 0.7–1.1%`):**
+  - Body layers (`L1..L46`) are routed-dominated (`‖Shared_post‖ / ‖Routed‖ = 0.350 PF / 0.357 DEC`, `σ(g_sh) = 0.146`, near-orthogonal `cos = +0.06`), whereas **both boundary layers are strongly Shared-dominated**: **`L0` (`1.72 PF / 1.91 DEC`, `σ = 0.37–0.41`)** and **`L47` (`3.27 PF / 3.09 DEC`, `sh_pre/rt = 10.6×`, `cos = +0.34`)**.
+  - On `L3..L40`, the 10 active routed experts are **nearly mutually orthogonal (`pair_cos = 0.014–0.043`)**, yielding `~2.4×` vector cancellation (`‖Σ w_e y_e‖ / Σ w_e ‖y_e‖ = 0.38–0.46`, near the independent $\sqrt{\sum w_e^2} \approx 0.37$ floor; higher alignment only at `L0 = 0.69` and `L47 = 0.48–0.51`).
+  - Post-SwiGLU hidden activations are exact `50.0%` sign-symmetric (`20–30%` below `0.1·rms`), heavy-tailed in body layers (`kurt = 11–39`) collapsing to near-Gaussian at `L47` (`kurt = 2.0`), with `Q8_0` holding `39.4–42.7 dB` SNR everywhere.
+
+### 9.4 GDN Recurrent State $S_{\ell,h}(t) \in \mathbb{R}^{128 \times 128}$ Spectral Anatomy (`36L × 48` Heads) & All-12-Layer QSA Conditioning
+
+#### Exact FP64 SVD of All `1,728` GDN State Matrices (Stratified by Head Median $\lambda_h$)
+
+| Regime (`N`, %) | Snap | `‖S‖_F` `p50/p90` | `srank` `p50/p90` | `erank` `p50/p90 (max)` | `r90` `p50/p90` | `r99` `p50/p90` | `r99.9` `p50/p90` | `σ4/σ1` | `σ16/σ1` | Rank-4 `d0` Ret. Err `p50/p90` | Rank-16 `d0` Ret. Err `p50/p90` |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **All** (`1,728`, 100%) | PF `t=595` | `0.549 / 1.514` | `1.13 / 1.71` | `1.80 / 4.90 (56.4)` | `2 / 7` | `8 / 29` | `21 / 61` | `0.109` | `0.021` | `11.7% / 52.0%` | `3.4% / 20.3%` |
+| **Fast** (`λ<0.5`; `266`, 15.4%) | PF `t=595` | `0.504 / 1.491` | **`1.00 / 1.03`** | **`1.00 / 1.14 (2.0)`** | **`1 / 1`** | **`1 / 2`** | **`1 / 4`** | `0.0006` | `0.0000` | **`0.00% / 0.74%`** | **`0.00% / 0.00%`** |
+| **Mid** (`0.5..0.99`; `758`, 43.9%) | PF `t=595` | `0.343 / 0.749` | `1.11 / 1.63` | `1.66 / 4.12 (18.3)` | `2 / 5` | `6 / 16` | `13 / 31` | `0.111` | `0.012` | `12.5% / 55.1%` | `1.9% / 16.2%` |
+| **Slow** (`λ≥0.99`; `704`, 40.7%) | PF `t=595` | **`0.866 / 2.565`** | `1.25 / 1.95` | `2.58 / 6.54 (56.4)` | `3 / 11` | **`20 / 40`** | **`49 / 72`** | `0.140` | `0.043` | **`19.1% / 57.4%`** | **`7.6% / 28.2%`** |
+| **All** (`1,728`) | DEC `t=658` | `0.626 / 1.515` | `1.14 / 1.72` | `1.82 / 4.68 (55.0)` | `2 / 6` | `8.5 / 24` | `19 / 51` | `0.113` | `0.021` | — | — |
+
+- **Tri-Modal Spectral Stratification & `50–205×` `GATED_RMS_NORM` Amplification:** Aggregate `srank p50 = 1.13` masks an extreme split: fast heads (`15.4%`) are exact rank-1 (`r99 = 1`), whereas slow heads (`40.7%`) store heavy-tailed memory (`r99 = 20/40`, `r99.9 = 49/72`, `erank max = 56.4`). Queries probe sub-dominant singular directions (`‖S^T q‖ / (‖S‖_2 ‖q‖) p50 = 0.114 PF / 0.158 DEC`), so even rank-16 truncation causes `7.6% / 28.2%` slow-head retrieval error (`p90` tail exceeds Frobenius error by `1.16–1.39×`), which `GATED_RMS_NORM` then **amplifies `49.97×` median (`6.11×` at `L00` → `205.3×` at `L46`)** before `gdn_out_proj`!
+- **Strong $\lambda$–$\beta$ Anti-Correlation (`r = -0.677 PF / -0.650 DEC`):**
+  - Fast heads (`λ p50 = 0.102`): high write gain `β = 0.953`, huge step change `‖ΔS‖_F / ‖S‖_F = 0.800`, fresh writes (`‖v - (λS)^T k‖ / ‖v‖ = 0.969`).
+  - Slow heads (`λ p50 = 0.9991`): small write gain `β = 0.184`, **quasi-stationary state (`‖ΔS‖_F / ‖S‖_F = 0.0278 PF / 0.0430 DEC`)**, and **`60–63%` DeltaNet write cancellation (`residual = 0.371 PF / 0.408 DEC`)**.
+  - Adjacent key cosine is strongly positive (`cos(k_t, k_{t+1}) p50 = 0.553 PF / 0.525 DEC`, `19.2% > 0.8`, `8.3% > 0.9`).
+
+#### All-12-Layer QSA (`L03..L47`) Output Gate, $W_O$ Null-Space Cancellation & Sink-$V$ Profile
+
+| Layer | Pre-Gate `‖y‖_2` | Gate `σ(g)` `p50 (p10)` | `σ < 0.05 / > 0.9` | **`W_O` L2 Amp (`PF / DEC`)** | Sink `V` `t0/body` (`h0/h1`) | Post-`W_O` Crest / Kurt | `E_top32` / `J16` | `Q8_0` / `INT8` (dB) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `L03` | `25.30` | `0.186 (0.082)` | `2.1% / 0.0%` | **`0.770 / 0.771`** | `0.70 (0.73 / 0.68)` | `6.29 / 2.73` | `18.3% / 0.436` | `43.9 / 36.8` |
+| `L07` | `50.76` | `0.205 (0.089)` | `1.9% / 0.0%` | `0.498 / 0.516` | `1.24 (1.37 / 1.14)` | `5.53 / 1.44` | `15.3% / 0.374` | `44.3 / 37.4` |
+| `L11` | `40.82` | `0.243 (0.122)` | `0.3% / 0.0%` | `0.446 / 0.472` | `1.47 (1.87 / 1.12)` | `5.01 / 0.57` | `12.4% / 0.159` | `44.8 / 38.5` |
+| `L15` | `44.78` | `0.319 (0.175)` | `0.1% / 0.0%` | `0.258 / 0.269` | `1.13 (1.26 / 1.05)` | `5.04 / 0.73` | `13.0% / 0.245` | `44.8 / 38.7` |
+| `L19` | `41.43` | `0.249 (0.132)` | `0.3% / 0.0%` | `0.364 / 0.354` | `1.48 (1.21 / 1.96)` | `5.60 / 1.26` | `14.7% / 0.207` | `44.3 / 37.5` |
+| `L23` | `44.51` | `0.227 (0.116)` | `1.1% / 0.0%` | `0.297 / 0.294` | `1.17 (1.34 / 1.04)` | `5.73 / 1.81` | `16.5% / 0.323` | `44.0 / 37.4` |
+| `L27` | `44.27` | `0.267 (0.150)` | `0.1% / 0.0%` | `0.240 / 0.255` | **`2.71 (3.77 / 1.96)`** | `6.29 / 1.56` | `15.1% / 0.240` | `44.4 / 36.5` |
+| `L31` | `42.16` | `0.326 (0.193)` | `0.1% / 0.0%` | **`0.189 / 0.195`** | `1.29 (1.41 / 1.22)` | `5.41 / 0.83` | `13.1% / 0.245` | `44.7 / 38.0` |
+| `L35` | `30.62` | `0.236 (0.135)` | `0.2% / 0.0%` | `0.324 / 0.329` | `1.21 (1.05 / 1.53)` | `4.98 / 0.95` | `13.7% / 0.218` | `44.5 / 38.1` |
+| `L39` | `42.66` | `0.208 (0.087)` | `2.6% / 0.0%` | `0.375 / 0.356` | `1.06 (1.06 / 1.06)` | `5.13 / 1.10` | `14.4% / 0.177` | `44.4 / 37.9` |
+| `L43` | `36.98` | `0.359 (0.226)` | `0.0% / 0.0%` | `0.222 / 0.210` | `1.16 (1.16 / 1.16)` | `6.66 / 4.39` | `22.8% / 0.525` | `42.8 / 36.4` |
+| `L47` | `67.82` | `0.158 (0.012)` | **`24.7% / 0.3%`** | **`0.709 / 0.682`** | `0.97 (1.00 / 0.94)` | **`7.04 / 11.04`** | **`33.5% / 0.603`** | `41.8 / 35.4` |
+
+- **Interior $W_O$ Null-Space Cancellation (`5.3×` at `L31`!):** Output gates never saturate (`> 0.9` is `0.0%` on `L03..L43`; only `L47` exhibits `24.7%` near-zero gating `< 0.05`). Interior QSA `W_O` cancels **63–81% of L2 norm** (`0.770` at `L03` → **`0.189` at `L31`** → `0.709` at `L47`), meaning pre-`W_O` quantization or attention-pruning errors falling outside $W_O$'s null space suffer up to **`5.3×` relative error amplification** before entering the MoE router!
+
+### 9.5 Actionable Guidance for `ml-research` Agents: 7 Grounded Theorem Opportunities & 6 Refutation Guardrails
+
+**Fruitful Theorem & Optimization Directions (Grounded in `§9.1–§9.4`):**
+1. **Exact `1-ULP` & Precision-Budget Allocation Theorem (`48L` Router Cascade vs `LMHead`):** Because $P_{\text{flip},48L}(\epsilon) \approx 171.2\epsilon$ (`100–500×` more sensitive than `LMHead`), formalize mixed-precision error propagation *weighted by the router Jacobian* and the `50–205×` `GATED_RMS_NORM` + `5.3×` interior QSA $W_O$ amplification factors — proving exactly which tensors demand `0-ULP` / `FP32` vs where `Q8_0` (`44–45 dB`) or `FP16` (`73.7 dB`) is provably safe.
+2. **MTP / Batched-Decode Expert-Union & Hot-Set Caching Theorems (`512` Experts):** Exploit the empirically measured `1.99×` (`M=8`), `2.48×` (`M=16`), and `4.89×` (`M=63`) expert weight reuse (`Gini = 0.81–0.88`, `top-50` = `77%` of decode dispatches, `J_consec = 0.262`) for exact expert-grouped scheduling, dynamic VRAM/L2 residency (especially heterogeneous `CPU+GPU` / `ExpertOverlay` topologies!), and token-reordering bounds.
+3. **1-Stream-Sparse `w_post` & Identity-Trunk (`M_l ≡ I_4`) Residual Dynamics:** Formulate exact stability/conditioning bounds for identity-trunk multi-stream Generalized Residuals (`M_l = I_4`) with 1-stream-sparse dynamic writes (`69–74%` single-stream concentration on attention) and bell-curve stream rank (`1.00 → 3.17 → 1.81`) with orthogonal stream `b2`.
+4. **Cross-Layer Persistent Super-Channel Geometry (`PLE` Seeding at `L1`):** Model the `L1` PLE conv-spike seeding of channels `{192, 728, 951}` (persisting across `35–36/48` layers, `J16 = 0.681`) and `FINAL_NORM` channel `2187` (`10–12%` energy) for exact outlier-aware block quantization (`Q8_0` `+17–19 dB` over per-token `INT8`) or channel-split preconditioning.
+5. **Opt-In Regime-Adaptive (Non-Uniform) GDN State Compression (`Fast` vs `Slow`):** Fast heads (`15.4%`) are provably rank-1 (`r99 = 1`, `0.00%` rank-4 error), while slow heads (`40.7%`) require `r99 = 20–40` and suffer `50–205×` `GATED_RMS_NORM` gain — only *regime-stratified* (never uniform) state approximations can avoid retrieval collapse (and note HBM cost on `TP=4` MI50 is already `0.08–0.12 ms`, so any such win targets `TP=1` / huge-batch / CPU-bandwidth-bound regimes).
+6. **Bookend `L0`/`L47` Shared-Expert & `L47` Output-Gate Special Structure:** Both bookend layers behave structurally differently from body layers (`L0`/`L47` Shared-dominated `1.7–3.3×`; `L47` QSA gate `24.7% < 0.05` and SwiGLU Gaussian `kurt = 2.0`) — layer-aware theorems should separate `{L0, L47}` from interior `{L1..L46}`.
+7. **Slow-Head DeltaNet Quasi-Stationarity (`‖ΔS‖/‖S‖ = 2.8–4.3%`, `60–63%` Write Cancellation) & High Adjacent Key Cosine (`p50 = 0.553`):** Exploit high `cos(k_t, k_{t+1})` and slow-head write predictability for exact chunk-WY algebraic scheduling (without breaking `0-ULP` serial equivalence).
+
+**Refutation Guardrails (Assumptions Now Empirically Falsified on Real QFN):**
+1. **Do NOT assume a $4 \times 4$ cross-stream HC mixing matrix $M_\ell$ or Sinkhorn/Birkhoff defect:** $M_\ell \equiv I_4$ identically in QFN (`§9.1`).
+2. **Do NOT assume static / token-invariant or ultra-low-rank HC read/write gates:** `w_pre` (`relL2 = 0.44`) and `w_post` (`relL2 = 0.27–0.29`) are strongly input-dynamic, and `hc_down/up` have `erank = 109–251 / 320`.
+3. **Do NOT assume uniform low-rank GDN state ($r \le 16$):** Slow heads (`40.7%`) suffer `7.6% / 28.2%` decode retrieval error at `r = 16`, amplified `50–205×` by `GATED_RMS_NORM`.
+4. **Do NOT assume wide MoE router margins or benign 1-ULP rounding inside MoE/HC:** `15.7%` of token-layers have $\Delta_{10,11} < 10^{-2}$ (`1.6% < 10^{-3}`), giving `1.3%` 48L flip rate at `1e-4` and `16%` at `1e-3`.
+5. **Do NOT assume QSA $W_O$ is norm-preserving:** Interior `W_O` cancels up to `81%` of L2 norm (`0.189` at `L31`), magnifying non-null-space attention/V errors up to `5.3×`.
+6. **Do NOT assume per-token `INT8` matches `Q8_0` on QFN residuals/PLE:** Persistent super-channels (`kurt 819–2451`) collapse per-token `INT8` to `21–24 dB` vs `Q8_0` `38.5–45.0 dB` (`+17–19 dB` gap).
