@@ -833,3 +833,94 @@ Before stating any theorem on QFN's residual or PLE structure, note three exact 
 4. **Do NOT assume wide MoE router margins or benign 1-ULP rounding inside MoE/HC:** `15.7%` of token-layers have $\Delta_{10,11} < 10^{-2}$ (`1.6% < 10^{-3}`), giving `1.3%` 48L flip rate at `1e-4` and `16%` at `1e-3`.
 5. **Do NOT assume QSA $W_O$ is norm-preserving:** Interior `W_O` cancels up to `81%` of L2 norm (`0.189` at `L31`), magnifying non-null-space attention/V errors up to `5.3×`.
 6. **Do NOT assume per-token `INT8` matches `Q8_0` on QFN residuals/PLE:** Persistent super-channels (`kurt 819–2451`) collapse per-token `INT8` to `21–24 dB` vs `Q8_0` `38.5–45.0 dB` (`+17–19 dB` gap).
+
+---
+
+## 10. Batch 20 (`Tracks 62–65`) Out-of-Sample & Dual-GPU Empirical Validation + Verified `4×MI50` Production Milestones (`llaminar@3a7754d22`, `2026-12-09 13:47Z`)
+
+> **Machine-Readable Companion Dataset:** [`docs/qfn_batch20_outofsample_validation.json`](./qfn_batch20_outofsample_validation.json) (`679 KB`, schema `qfn.batch20_oos_validation.v1`) contains all held-out prompt statistics (`554` PF + `31` DEC tokens on C++20 lock-free SPSC ring buffer + SPD Krylov/Lanczos linear algebra — distinctly different domain from `prompt595.txt` prose), exact directional `GATED_RMS_NORM` Jacobians (`36L × 48` heads), exact all-12-layer QSA `W_O` realized error stretches, exact `29,376` live `C=64` chunk-WY condition numbers, cross-domain `Top-C` hybrid residency collapse & rescue curves, and `sm_86`/`gfx906`/`CPU` GDN state benchmarks.
+
+### 10.1 Verified `4×MI50` Production Milestones Landed Since PR #4 (`llaminar@83fb0525a` + `3a7754d22`, `43` commits ahead of `02f37817e`)
+
+Two major ROCm waves cleared full `4×MI50` `ABBA` acceptance + dual-arch `0B` register-spill certification (`gfx906;gfx1100`) and landed cleanly stacked on `qfn-megakernels` (`HEAD = 3a7754d22`, zero conflicts, `0/64` diffs across all 5 mixes, `0/16` diffs on `PF16K`):
+1. **`pf-hcffn-w3` r2 (`defae7af3` + `83fb0525a`, `154/154` `0B` spills):** Generalized `ROCmRetainedPrefillHCFFN` `DualOut`/`ColStream` to `bpr = 1..6` with exact `device_fp32_contract` `mul+add` on `DualOut<26>` (restoring **`mean_KL = 0.000e+00, max_KL = 0.000e+00, max|dL| = 0.000e+00`** across 23/23 rows on `UD-IQ4_XS` & `UD-Q4_K_XL`) and hoisted `a1`/`sMeta` LDS loads -> **`UD-IQ1_M PF595 -13.19 ms (240.13 ms, 2,477.8 t/s)`**, **`UD-IQ1_S PF595 -12.99 ms (239.73 ms, 2,481.9 t/s)`**, clearing **ALL `5/5` `4×MI50` `PF595` 85% roofline targets**!
+2. **`rocm-retained-pf-w2` r3 (`131127874..3a7754d22`, `105/105` `0B` spills):** Enabled symmetric CPU/CUDA/ROCm `Q2_0 K32 [160×4]` intermediate partitioning + `QSA Pre DirectKV -> Overlay-B` (`0.000e+00` KL on `UD-Q4_K_XL` 23/23 rows). Eliminated `Q2_0` VRAM skew (`147.5 / 15.0 MB -> 0.00 MB`) and beat baseline `3628f0719` against independent unsplit `CPU_REF` on `UD-IQ4_XS` (**`-21.2%` mean KL `2.576e-2` vs `3.268e-2`, `-35.3%` max KL `5.217e-2` vs `8.064e-2`, `top1 = 7/7`, `top5 = 0.914` vs `0.886`**):
+
+| Model (`4×MI50`, `3a7754d22` vs `3628f0719`) | `PF595 [ALL]` `ms (tok/s)` | `dPF [ALL / SS]` | `M=1 [SS]` `ms/tok (tok/s)` | `MTP f7` `ms/tx (tok/s)` | `VRAM Skew` |
+|---|---|---|---|---|---|
+| **`UD-IQ1_M`** | `253.18 (2,350.1) ->` **`234.83 (2,533.8)`** | **`-18.35 / -18.30 ms`** (`<= 242.4` PASS) | `6.925 (144.4) ->` **`6.608 (151.3)`** (`-0.317`) | `16.867 (189.7) ->` **`16.328 (196.0)`** (`-0.539`) | `147.5 -> 0.00 MB` |
+| **`UD-IQ1_S`** | `252.61 (2,355.4) ->` **`234.41 (2,538.3)`** | **`-18.20 / -18.20 ms`** (`<= 243.1` PASS) | `6.886 (145.2) ->` **`6.492 (154.1)`** (`-0.394`) | `17.525 (260.9) ->` **`16.223 (281.8)`** (**`-1.302`**) | `15.0 -> 0.00 MB` |
+| **`UD-IQ4_XS`** | `236.22 (2,518.8) ->` **`233.52 (2,548.0)`** | **`-2.70 / -2.60 ms`** (`<= 242.2` PASS) | `6.789 (147.3)` (`<= 7.14` PASS) | — | `0.00 MB` |
+| **`IQ4_NL`** | `228.87 (2,599.7) ->` **`228.15 (2,607.9)`** | **`-0.73 / -0.94 ms`** (`<= 231.5` PASS) | `6.824 (146.6)` (`<= 7.42` PASS) | — | `0.00 MB` |
+| **`UD-Q4_K_XL`** | `223.96 (2,656.7) ->` **`223.51 (2,662.1)`** | **`-0.45 / -0.42 ms`** (`<= 226.3` PASS) | `6.867 (145.6) ->` **`6.776 (147.6)`** (`-0.090`) | `17.185 (196.0) ->` **`17.140 (196.5)`** (`-0.045`) | `0.00 MB` |
+| **`PF16K (Q4_K_XL)`** | `6,688.09 (2,615.0) ->` **`6,682.47 (2,617.2)`** | **`-5.62 / -5.50 ms (6/6)`** | — | — | — |
+
+---
+
+### 10.2 Track 62 (`QFNRouterCascadeAndAmplificationBudget.lean`) — **Actionable CUDA Bugs Found & Greenlit + 3 Sharp Mathematical Refinements**
+
+1. **Held-Out Code+Math Router Slope is `+19%` Steeper (`48L × 554` PF / `31` DEC):**
+   - Margin $\Delta_{10,11}$ tightens out-of-sample: `p50 = 0.0346` PF / `0.0391` DEC (vs `0.0419 / 0.0435` prose), $f_\Delta(0^+) = 18.77 / 18.28$ (vs `15.71`), raising the closed-form flip slope to **`c_1 = 4.244 / L, c_48 = 203.7` (PF)** and **`c_1 = 3.978 / L, c_48 = 190.9` (DEC)** vs `171.2` prose! Empirical 48L MC flips: `2.03% / 20.46% / 89.41%` (PF) and `1.71% / 16.63% / 88.31%` (DEC) at `ε = 1e-4 / 1e-3 / 1e-2`.
+2. **Realized Directional `GATED_RMS_NORM` Jacobian (Crucial Refinement of Track 62's `50–205×` Forward Ratio):**
+   - Across all `36L × 48` heads on held-out C++20/math, the `79.45×` median (`26.1× L00 .. 271.8× L46`) forward ratio $\|N(y)\|/\|y\|$ is **ONLY the absolute error gain** — $1/r$ cancels in relative error!
+   - The **exact realized relative directional Jacobian** $\Gamma(y, e) = \frac{\|DN_y[e]\|/\|N(y)\|}{\|e\|/\|y\|}$ (cross-verified against nonlinear finite differences to 3 digits) is **`1.088×` median** on `FP16` errors (`[1.001×..1.393×]`), **`2.040×` median** on `Q8_0` (`[1.19×..6.21×]`, `p90` up to `16.5×` at `L00`), and **`1.775×` median (`p90 = 5.97×`)** on exact Rank-16 SVD retrieval errors (still stretching `5.25%` slow-head SVD error to `14.45%` post-norm!).
+3. **Realized All-12-Layer QSA `W_O` Error Stretch (STRENGTHENS Track 62 by `+10..+15%`!):**
+   - Unlike `GATED_RMS_NORM`, real `FP16` and `Q8_0` errors injected pre-`W_O` (verified against exact GGUF `Q8_0 W_O` to `rel_L2 = 1.49e-4`) stretch by **`s = 1.00–1.11` (`Q8_0`)** and **`s = 1.07–1.25` (`FP16`)**, **exceeding Track 62's `s = 1` benchmark across every interior layer**: at `L31`, realized relative gain hits **`6.09×` (`p595`) / `6.25×` (`HO` PF) / `6.55×` (`HO` DEC)** (`5.85–6.44×` on `Q8_0`), turning live `0.456%` (`46.8 dB`) `Q8_0` input error into **`2.69–2.85%` (`30.9–31.4 dB`)** post-`W_O` error!
+4. **Real Codebase Audit Findings (ROCm + CUDA `234` files):**
+   - **ROCm:** `Verify_HCFFN`/`Verify_QSA`/`GDN` are clean (`2` minor prefill fast-vs-universal contraction flags documented so future specializations strictly use `device_fp32_contract`).
+   - **CUDA (`GO` — Live Accuracy Hardening Greenlit!):** Caught **3 real live precision-budget gaps**:
+     - **(P0, `~0.00 ms`):** Exact mirror of ROCm's `0.155`-nat KL `DualOut<26> fmaf` bug across **11 CUDA Prefill `Q2_0`/`IQ2_XXS`/`IQ2_S`/`Shared Q8_0` sites** (`CUDARetainedPrefillMoeKernels.cuh`, `CUDARetainedPrefillCommon.cuh:2711`).
+     - **(P1, `0.00 ms` weight DRAM):** `MoERouterArithmeticPolicy` forces `X16 × W16` on `qwen4exp` Decode/MTP (`rel_rms = 2.30e-5`, **`23/554 = 4.15%` 48L token router flips** on held-out), whereas CUDA Prefill already uses `X32 × W16` (**`0/26,592 = 0.00%` flips, `137.8 dB`**) on lossless BF16-originated `ffn_gate_inp` FP16 weights! Upgrading Decode/MTP to `X32 × W16` is in flight (`t62-cuda-router-parity`).
+     - **(Audit Flag):** Default `AllreducePrecisionPolicy = fp16` (`__hadd2` PeerPush across 96 boundaries) induces **`36/554 = 6.50%`** single-hop token router flips on `TP >= 2` (being A/B-evaluated against `fp32` on `M=1`).
+
+---
+
+### 10.3 Track 63 (`QFNMoEHotSetCachingAndBookendSchedule.lean`) — **63A Already Shipped; 63B Static/LRU Refuted Out-of-Sample -> Rescued for Hybrid `CPU+GPU`; 63C `L47` Gate Skip Hard `NO-GO`**
+
+1. **Track 63A (`MTP f7/f15` Expert-First Grouping + Canonical Fold) — `ALREADY-SHIPPED` (`ROCm` & `CUDA`):**
+   - Shipped in both `ROCmGroupedVerifierHCFFN` (`ActiveDir` LPT CSR + `0->9` `device_fp32_contract` fold: `100%` reuse on `f7`, `96.1–96.3%` on `f15` fast mixes) and `CUDAGroupedVerifierHCFFN` (`fuse_topk_compact` + `verifierColOwnedQ20DownSlice16` + `0->9` fold: `100%` `UD-IQ1_S`, `95.8%` `UD-IQ1_M`; `L4/L27` `IQ4_NL` reload ceiling is only `0.021–0.023 ms/tx` -> `NO-GO`).
+   - **Live `2×RTX 3090 TP=2` Speculative `f7/f15` Probe (`213` real speculative txs × `48L = 10,224` layer evals, `0/1,024` diffs):** Live speculative reuse matches `92–99%` of Track 63's greedy predictions despite `29–64%` rejected-draft novel experts: `UD-IQ1_S` **`|U_8| = 43.6–43.7` (`1.83–1.84×`)**, **`|U_16| = 67.2–69.1` (`2.32–2.38×`)**; `UD-IQ1_M` **`|U_8| = 41.9–42.9` (`1.86–1.91×`)**, **`|U_16| = 65.4–69.2` (`2.31–2.45×`)** (`TP2imbal = 1.0000×`).
+2. **Track 63B (Hybrid `CPU+GPU` Top-`C` Residency) — Literal Static & Naive LRU = `NO-GO`; Rescued (`HOLD-FOR-HYBRID GO`, `0-ULP`) via `Multi-Domain Base + Prefill-Primed Shadow + 2-Hit EWMA-LFU`:**
+   - **Cross-Domain Collapse:** QFN's 512 experts are severely domain-specialized — `top-50` prose-vs-code/math Jaccard is **`0.059`** (vs `0.051` random!). Static `C=50` collapses from `79.7–85.8%` in-sample decode to **`11.5–11.9%` OOS PF / `22.5–25.4%` OOS DEC** (`-52..-62 pp`; layer-adaptive `C_l` adds `< +0.7 pp`).
+   - **Naive LRU Thrash:** `50–60%` of live active experts in `f7/f15` have `rc == 1` (one-hit wonders), causing Naive LRU to upload `20.4–42.7` experts/layer/tx (`~1.3 GB/tx` PCIe4 thrash, `23.7 ms/tok` stall at `C=50`), dropping `f15` NET speedup below static (`1.06–1.11×`).
+   - **Concrete `0-ULP` Hybrid Rescue (Targeting Llaminar's `DeviceMoERebalancePolicyShared` + `ExpertOverlayRCU`):** Combining (a) multi-domain static base + (b) prefill-primed async shadow promotion (`k = 8..16`) + (c) a `128 B/layer` **2-hit admission filter (`rc >= 2 || seen_windows >= 2`) with EWMA-LFU eviction** (`k = 4..8` async swaps/L/tx) cuts PCIe migration **`6–11×`** vs LRU and recovers **`+18..+24 pp`** OOS:
+
+| Cap `C` (`48L` VRAM `Q4_K_XL`) | Static OOS `595->HO` (`DEC` / `f15` Win) | Naive LRU `f15` (`Hit` / `Mig/L/tx` / `NET 4×`) | **`Prefill-Primed k=16` (`HO DEC` Hit)** | **`2-Hit EWMA-LFU k=8` (`f7/f15` Win Hit / `Mig` / `NET 4×` / `10×`)** |
+|---:|---:|---|---|---|
+| **`50`** (`7.52 GB`) | `25.4%` / `22.5–23.2%` | `38–42%` / `38–43` / `1.06–1.11×` | `45.9%` (`+20.5 pp`) | `38–46%` / `3.9–6.4` / `1.36–1.42×` / — |
+| **`128`** (`19.26 GB`) | `50.1%` / `47.6–48.3%` | `78.7%` (`13.4 ms/t` stall) | `67.4%` (`+17.3 pp`) | **`68.4–71.0%`** / `5.6–7.1` / **`1.90–1.96×`** / — |
+| **`192`** (`28.88 GB`) | `62.0%` / `60.9–62.0%` | `84.9%` (`9.5 ms/t` stall) | **`77.8%`** (`+15.8 pp`) | **`79.5–81.7%`** / `3.8–5.9` / **`2.28–2.39×`** / **`3.51–3.78×`** |
+
+3. **Track 63C (`{L0, L47}` Bookends & `L47` QSA Gate Skip `< 0.05`) — `L47` Gate Skip = `HARD NO-GO` (Even Opt-In):**
+   - Held-out confirms `{L0, L47}` Shared-dominance and `L47` `23.0–23.8%` scalar lanes `< 0.05`, **BUT `whole_head {max, p95, rms} < 0.05 = 0.00%` (DEC)** (`mean < 0.05 = 3.65% < 1 us/tok` ceiling -> zero attention compute saved!).
+   - Zeroing `L47` scalar `< 0.05` lanes (`23.1%`) injects **`26.11%` relative error into `L47 W_O`**, flips **`11/32` `L47` routers**, and produces **`mean KL = 0.0631, max KL = 0.3596, max |ΔLogit| = 2.879`**, flipping **`6/32 (18.8%)` greedy tokens** (`head_mean < 0.05` still causes `max KL = 0.1015` and `1/32` greedy flip!).
+
+---
+
+### 10.4 Track 64 (`QFNIdentityTrunkHCAndSuperChannelQuant.lean`) — **Invariants Already Shipped; `w_post` Skip & Fixed-ID Super-Channel Split = `HARD NO-GO`**
+
+- **Track 64A (Code Audit & `w_post < 0.05` Skip):** Both ROCm & CUDA ALREADY enforce `M_l ≡ I_4`, 4-write `Δh_l` reuse, dynamic `w_pre`/`w_post`, full `4×2560` `L1` PLE, and 100% block-32 `Q8_0`/`Q8_1` (zero per-token `INT8`; trunk/PLE/FinalNorm stay FP32). Because `P1` fuses `Write + BranchRMSNorm`, skipping `w_post < 0.05` saves at most `0.002 ms` (`M=1`) / `0.045 ms` (`f15`) / `1.4–1.5 ms` (`PF595`) while injecting **`2.0%` mean (`23.5%` max) trunk error** (`~100%` 48L router flip -> **Hard NO-GO**).
+- **Track 64B (Real-Data Refutation of Synthetic Fixed-ID Split-Codec on Held-Out Prompt):**
+  - While `PLE_L1` top-5 is structural (`miss = 0–1.1%`) and `ch 951` stays in top-16 on `31/48` trunk layers, per-token fixed-ID argmax miss rates are **`35.8% PF / 27.6% DEC`** on Trunk `K=3 {192, 728, 951}`, **`56.0% PF / 38.7% DEC`** on `FINAL_NORM {2187}`, and **`77.6–98.2%`** on GDN/QSA/MoE!
+  - Crucially, real QFN activations carry a continuous multi-channel heavy tail (`post_strip_crest = 5.7–13.6` after stripping `K=3..16`), NOT isolated spikes on a flat floor. **Shipped block-32 `Q8_0` (`43.77 / 37.70 dB` Trunk, `40.88 / 40.56 dB` PLE) crushes Fixed-ID Split + `INT8` by `+5.5..+9.6 dB` everywhere** — and even beats a **16-channel dynamic-topK oracle + `INT8`** (`42.53 dB` Trunk, `40.71 dB` PLE)!
+
+---
+
+### 10.5 Track 65 (`QFNRegimeStratifiedGDNStateAndStationarity.lean`) — **Signed-Key WY Correction; Brand-SVD = `HARD NO-GO` Everywhere; `Dense FP16` Batched Rescue Strictly Dominates SVD**
+
+1. **Track 65A (Live `29,376` Real `C=64` Chunks Break Track 65's `κ_∞ <= 128` Toeplitz Model):**
+   - Across `15,552` `prompt595` + `13,824` held-out real `C=64` chunks, signed key cosines (`mean |cos| ≈ 0.35–0.40`, `max 0.93`) drive constructive triangular cancellation up to **`‖(I+L)^{-1}‖_∞ = 9.06` (`p595`) / `7.67` (`HO`)** (`3.8–4.5×` above Track 65's `2.0` cap!) and **`κ_∞ = 260.7` (`p595`) / `232.2` (`HO`)** (`2×` above `2C = 128`!), while slow `‖L‖_∞` hits `56.96–57.39` (exceeding Track 65's `52.51` uncoupled stress case).
+   - Even **fast heads** breach `‖L‖_∞ >= 1` on `> 11–14%` of real chunks (`max 3.76`, 4-term Neumann error up to `10.6`), ruling out Neumann shortcuts.
+   - Shipped ROCm exact in-LDS 3-level `64×64` block-triangular inversion (`phase6a1WYInvAndMat`) holds `<= 2.3e-5` max rel error across all `29,376` chunks in just **`0.668 ms`** (`0.3%` of `PF595`, `7.5×` below `5 ms` bar; `16.69 ms` on `PF16K`). Shipped CUDA `C=64` WY uses `TF32` (`1.10e-3` median / `8.17e-3` max real held-out `rel_L2` vs exact FP32 WY `2.9–4.0e-7`).
+2. **Track 65B (Cross-Prompt Head-Regime Instability + `4.2–4.4×` Brand-SVD Slowdown -> `Dense FP16` Rescue for `B >= 8..64`):**
+   - **Cross-Prompt Instability:** Across `prompt595 -> heldout`, `10.9%` (`29/266`) of fast heads shift to mid and `5.9%` (`45/758`) of mid heads shift to slow. Worse, **`1,331 / 1,728 (77.0%)`** of heads hit `λ >= 0.99` on at least one token across the two prompts (`80.6%` of mid heads!); only `67/1,728 (3.9%)` stay strictly `< 0.5`! Static `(r_fast=2, r_mid=32)` is therefore unsafe out-of-sample.
+   - **Silicon Physics (`RTX 3090`, `825–830 GB/s` Dense FP32 = `94–95%` GDDR6X roof):** Per-step `r=32` Brand-SVD requires `~1.2M` FLOPs (`10.6×` dense `128×128`), running **`4.2–4.4×` SLOWER than Dense FP32** at every batch size (`B=1: 1.156 vs 0.273 ms`; **`B=64: 75.81 vs 17.46 ms`!**; `3.2–19.4×` slower across CPU/ROCm/CUDA). Even amortized `m=32` buffering inflates VRAM to `100.2%` of dense FP32.
+   - **Opt-In Batched-Serving Rescue (`HOLD-FOR-BATCHED-SERVING`, `B >= 8..64`):** **`Dense FP16` GDN State** (`0` SVD, `0` regime-switch risk, `819 GB/s`) runs in **`8.854 ms` at `TP=1 B=64` (`1.97×`, `-8.61 ms` — FASTER than Track 65's unachievable `9.255 ms` Zero-SVD Oracle!)**, cuts VRAM **`-50.0%` (`3.62 GB` vs `7.25 GB`)**, and achieves **`8.35e-5 / 2.89e-4` p50** on Fast/Mid heads (`4–10×` cleaner than shipped `WY_TF32`, `60×` cleaner than `r=32` `p90`) and `1.07e-3` on Slow heads (or `Adaptive FP16 Fast+Mid + FP32 Slow`: `12.36 ms, -5.11 ms, 0` Slow drift; `BF16` fails at `9.50e-3 p50 / 9.67e-2 max`). Single-request `B=1` decode (`TP=2: 0.066 ms`, `TP=1: 0.133 ms`) remains **`NO-GO`**.
+
+---
+
+### 10.6 High-Value Directions for Next `ml-research` Wave (Grounded in `§10`)
+
+1. **Online Non-Stationary `ExpertOverlay` Caching Theory (`Track 63B` Rescue):** Formalize competitive/regret bounds for `2-Hit Filtered EWMA-LFU + Prefill-Primed Async Shadow Promotion` under domain phase shifts (`top-50` Jaccard `0.059`, `50–60%` `rc=1` one-hit-wonder tails) and asymmetric PCIe/CPU bandwidth budgets — directly feeding Llaminar's `2×CUDA+2×CPU` & `2×ROCm+2×CPU` hybrid topologies.
+2. **Interior QSA `W_O` (`L15..L43`) Precision-Budget & Activation-Precision Crossover:** Given `6.05–6.55×` realized `W_O` error amplification (`2.69–2.85%` live `Q8_0` output error at `L31`), analyze exact KLD / router-flip trade-offs of `FP16`/`FP32` activations on interior QSA `W_O` (`L15..L43`) and `FP32` vs `FP16` `PeerPush` AllReduce (`6.50%` single-hop flip rate).
+3. **Signed-Key Chunk-WY Conditioning Bounds:** Replace non-negative Toeplitz `‖(I+L)^{-1}‖_∞ <= 2` / `κ_∞ <= 2C` envelopes with signed-cosine envelopes matching real `‖N‖_∞ <= 9.06` / `κ_∞ <= 260.7`, and bound CUDA `TF32` vs `FP32` WY error propagation through the `1.09–2.04×` relative `GATED_RMS_NORM` Jacobian.
