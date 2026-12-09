@@ -145,3 +145,13 @@ import MLResearch.QFNSphericalObstructionsAndRoofline
 -- per-owner static & causal block-64 V-mean centering, exact softmax shift-invariance, calibration-shift bias-variance & FA2Sparse1Row ceilings
 import MLResearch.QFNCrossRowAmbiguityAndSubTileSchedule
 import MLResearch.QFNValueMeanCenteringAndCompression
+
+-- Post-PR#3 dual-GPU silicon-calibrated long-context QSA & GDN wave (Tracks 58–61):
+-- dynamic-cutoff priority refinement, 2^b outward histograms, zero-byte residual tightening, hybrid 4-head exit & L1D+L2 key-stripe cache law;
+-- passive L2-locality CTA window scheduling, 32B/64B half-cacheline overfetch, gcd(c, N_ch) channel swizzling & L2-amplified opt-in hybrid KV;
+-- deferred-commit prefix-submatrix WY for MTP GDN, 2:1 dual-V shared-K fusion & persistent 192/180 wave-tail / Graham dynamic work queues;
+-- multi-layer L2 streaming-bypass (slc) pollution / cold-vs-warm microbenchmark distortion & decay-conditioned hybrid GDN state precision
+import MLResearch.QFNIndexerDynamicRefineAndL2Cache
+import MLResearch.QFNLongContextL2SchedulingAndAQ8
+import MLResearch.GDNDeferredWYAndWaveTailScheduling
+import MLResearch.GDNMultiLayerL2BypassAndStatePrecision

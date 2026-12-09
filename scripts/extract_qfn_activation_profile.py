@@ -491,6 +491,80 @@ def profile_indexer(layer, d_idx, N_total):
         "q8_q_int8_k_joint16_relu": summarize_cross_row_ambiguity(lo_m3, hi_m3),
     }
 
+    # Track 58 live probe: exact ||e_k||_2 vs box-diagonal tightening, descending-hi dyn_tL suffix skip,
+    # and zero-divergence 4-head FP32-prefix + Q8-suffix early exit on the 128 late contiguous queries
+    box_diag_l2 = np.sqrt(128.0) * (0.5 * k_sc_flat)
+    rms_box_over_exact = float(np.sqrt(np.mean(box_diag_l2 ** 2)) / (np.sqrt(np.mean(k_err_l2 ** 2)) + 1e-30))
+    dyn_static_dots, dyn_actual_dots, dyn_suffix_skips, dyn_head_exits = [], [], [], []
+    dyn_parity_mismatches = 0
+    vis_counts_t58 = (q_amb_positions + 1) // 4
+    for r in range(0, 128, 4):  # sample 32 rows across the 128-row window
+        nv = int(vis_counts_t58[r])
+        lo_r = lo_m2[r, :nv]
+        hi_r = hi_m2[r, :nv]
+        tL0 = float(np.partition(lo_r, nv - 512)[nv - 512])
+        tH0 = float(np.partition(hi_r, nv - 512)[nv - 512])
+        def_in_idx = np.flatnonzero(lo_r > tH0)
+        amb_idx = np.flatnonzero((hi_r >= tL0) & (lo_r <= tH0))
+        dyn_static_dots.append(int(4 * len(amb_idx)))
+        live_scores = list(exact_scores_all[r, def_in_idx])
+        order = amb_idx[np.argsort(-hi_r[amb_idx], kind="mergesort")]
+        tL_live = tL0
+        if len(live_scores) >= 512:
+            live_scores.sort(reverse=True)
+            live_scores = live_scores[:512]
+            tL_live = max(tL_live, live_scores[-1])
+        dots_used = 0
+        suffix_skipped = 0
+        head_early_exited = 0
+        hi_head_r = np.maximum(dots_q8_k8[r, :, :nv] + rad_m2[r, :, :nv], 0.0)
+        ex_head_r = np.maximum(exact_dots_all[r, :, :nv], 0.0)
+        for pos_i, p_id in enumerate(order):
+            if hi_r[p_id] < tL_live:
+                suffix_skipped = len(order) - pos_i
+                break
+            acc = 0.0
+            exited = False
+            for h in range(4):
+                acc += float(ex_head_r[h, p_id])
+                dots_used += 1
+                if h < 3:
+                    rem_hi = float(hi_head_r[h + 1 :, p_id].sum())
+                    if (acc + rem_hi) * QSA_SCALE < tL_live:
+                        head_early_exited += 1
+                        exited = True
+                        break
+            if not exited:
+                sc_p = acc * QSA_SCALE
+                if len(live_scores) < 512:
+                    live_scores.append(sc_p)
+                    if len(live_scores) == 512:
+                        live_scores.sort(reverse=True)
+                        tL_live = max(tL_live, live_scores[-1])
+                elif sc_p > live_scores[-1]:
+                    live_scores[-1] = sc_p
+                    live_scores.sort(reverse=True)
+                    tL_live = max(tL_live, live_scores[-1])
+        ref_t512 = float(np.partition(exact_scores_all[r, :nv], nv - 512)[nv - 512])
+        if len(live_scores) != 512 or abs(live_scores[-1] - ref_t512) > 1e-6:
+            dyn_parity_mismatches += 1
+        dyn_actual_dots.append(dots_used)
+        dyn_suffix_skips.append(suffix_skipped)
+        dyn_head_exits.append(head_early_exited)
+
+    dynamic_refine_probe = {
+        "n_sampled_rows": len(dyn_static_dots),
+        "box_diag_to_exact_residual_l2_rms_ratio": round(rms_box_over_exact, 4),
+        "static_ambig_head_dots_mean": round(float(np.mean(dyn_static_dots)), 1),
+        "dynamic_head_dots_mean": round(float(np.mean(dyn_actual_dots)), 1),
+        "head_dot_reduction_pct": round(
+            100.0 * (1.0 - float(np.sum(dyn_actual_dots)) / max(1.0, float(np.sum(dyn_static_dots)))), 2
+        ),
+        "suffix_pools_skipped_mean": round(float(np.mean(dyn_suffix_skips)), 1),
+        "partial_head_early_exits_mean": round(float(np.mean(dyn_head_exits)), 1),
+        "parity_mismatches": dyn_parity_mismatches,
+    }
+
     # Top-512 Jaccard overlap across adjacent prefill queries (rows 16256..16383 -> 128 late prefill rows!)
     late_sel = sel_full[16384 - 128 : 16384]  # [128, 2051]
     pool_sets = [set(int(x) // 4 for x in row[:2048:4]) for row in late_sel]
@@ -578,6 +652,7 @@ def profile_indexer(layer, d_idx, N_total):
             "contiguous_window_union": window_union,
         },
         "cross_row_ambiguity_union_16k": cross_row_ambig,
+        "dynamic_refine_and_head_exit_16k": dynamic_refine_probe,
     }
 
 
@@ -869,6 +944,67 @@ def profile_main_attention(layer, d_att, d_kv, d_idx, N_total):
     }
 
 
+def profile_gdn_decay_spectrum(dump_dir):
+    """Track 61 live probe: scan optional GDN StageDumper outputs for per-head decay lambda_h spectra."""
+    if not os.path.isdir(dump_dir):
+        return {"status": "unavailable", "layers": {}}
+    gdn_layers = {}
+    for entry in sorted(os.listdir(dump_dir)):
+        if "GDN" not in entry.upper():
+            continue
+        stage_path = os.path.join(dump_dir, entry)
+        if not os.path.isdir(stage_path):
+            continue
+        cand_path = None
+        is_log_decay = False
+        for sub in ("inputs", "outputs"):
+            for fname, log_flag in (
+                ("decay_f32.bin", False),
+                ("lambda_f32.bin", False),
+                ("g_f32.bin", True),
+                ("log_decay_f32.bin", True),
+            ):
+                p = os.path.join(stage_path, sub, fname)
+                if os.path.isfile(p):
+                    cand_path = p
+                    is_log_decay = log_flag
+                    break
+            if cand_path is not None:
+                break
+        if cand_path is None:
+            continue
+        arr = np.fromfile(cand_path, dtype=np.float32).astype(np.float64)
+        hv = 48 if (arr.size >= 48 and arr.size % 48 == 0) else (32 if (arr.size >= 32 and arr.size % 32 == 0) else 0)
+        if hv == 0:
+            continue
+        mat = arr.reshape(-1, hv)
+        lam = np.exp(np.clip(mat, -40.0, 0.0)) if is_log_decay else np.clip(mat, 0.0, 1.0 - 1e-7)
+        head_p50 = np.median(lam, axis=0)
+        head_p90 = np.percentile(lam, 90, axis=0)
+        amp_p90 = 1.0 / np.maximum(1.0 - head_p90, 1e-6)
+        fast_90 = int(np.sum(head_p90 <= 0.90))
+        mid_99 = int(np.sum((head_p90 > 0.90) & (head_p90 <= 0.99)))
+        slow_99 = int(np.sum(head_p90 > 0.99))
+        gdn_layers[entry] = {
+            "n_tokens": int(mat.shape[0]),
+            "n_value_heads": hv,
+            "source_file": os.path.relpath(cand_path, dump_dir),
+            "head_lambda_p50": pcts(head_p50),
+            "head_lambda_p90": pcts(head_p90),
+            "amplification_1_over_1_minus_lambda_p90": pcts(amp_p90),
+            "head_buckets_by_p90": {
+                "fast_le_0_90": fast_90,
+                "mid_0_90_to_0_99": mid_99,
+                "slow_gt_0_99_fp32_mandatory": slow_99,
+            },
+            "compressible_head_fraction_le_0_90": round(fast_90 / float(hv), 4),
+        }
+    return {
+        "status": "captured" if gdn_layers else "not_present_in_dump",
+        "layers": gdn_layers,
+    }
+
+
 def main():
     dump_dir = sys.argv[1]
     out_json = sys.argv[2]
@@ -878,7 +1014,7 @@ def main():
     N_total = int(N_total)
 
     profile = {
-        "schema_version": "1.1.0",
+        "schema_version": "1.2.0",
         "model": {
             "name": "Qwen3.8-Flash-Next-UD-Q4_K_XL",
             "architecture": "qwen4exp",
@@ -902,6 +1038,8 @@ def main():
             "indexer": profile_indexer(layer, d_idx, N_total),
             "main_attention": profile_main_attention(layer, d_att, d_kv, d_idx, N_total),
         }
+
+    profile["gdn_decay_and_head_spectrum"] = profile_gdn_decay_spectrum(dump_dir)
 
     with open(out_json, "w") as f:
         json.dump(profile, f, indent=2)
@@ -949,6 +1087,13 @@ def main():
               "/", cra["q8_q_int8_k_per_head"]["by_tile_size"]["Bq=32"]["union_ambig_u_pct"],
               "| Q8xK8+Joint16=", cra["q8_q_int8_k_joint16_relu"]["by_tile_size"]["Bq=16"]["union_ambig_u_pct"],
               "/", cra["q8_q_int8_k_joint16_relu"]["by_tile_size"]["Bq=32"]["union_ambig_u_pct"])
+        drp = ix["dynamic_refine_and_head_exit_16k"]
+        print("INDEXER Dynamic Refine + 4-Head Exit:",
+              "box/exact_RMS=", drp["box_diag_to_exact_residual_l2_rms_ratio"],
+              "dot_cut=", drp["head_dot_reduction_pct"], "%",
+              "suffix_skip=", drp["suffix_pools_skipped_mean"],
+              "head_exits=", drp["partial_head_early_exits_mean"],
+              "mismatches=", drp["parity_mismatches"])
         h16 = ma["horizons"]["16k"]
         vmc = ma["value_mean_centering_16k"]
         print("MAIN V-Mean Centering: mean_energy_share=", vmc["eval_mean_energy_share_pct"], "%",

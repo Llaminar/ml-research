@@ -2,7 +2,7 @@
 
 ## Mission and target revision
 
-**`82` Lean 4 modules · `2,243` public theorems · `15,918` declarations verified by MLAudit at `trustLevel = 0` · `28` deterministic stdlib-only Python 3.10+ verification suites.**
+**`86` Lean 4 modules · `2,355` public theorems · `16,309` declarations verified by MLAudit at `trustLevel = 0` · `32` deterministic stdlib-only Python 3.10+ verification suites.**
 
 Implement and qualify five changes in `llaminar/llaminar` on `qfn-megakernels`, starting at **`b175b9e5d2b7643b18d6664db358e2bd9be90da0`**. Start with an exhaustive native scorer and remove its intermediate score traffic. Introduce certified screening only after measuring real prepared operands. Qualify each change per backend, arithmetic policy, phase and admitted shape. The comparison for an incremental change is the fastest previously qualified exact program for that cell. Keep the pinned build as a second, cumulative control. [Baseline analysis](qfn_qsa_deepinfer_and_eth_analysis.md) · [Optimization proof map](qfn_qsa_optimizations.md)
 
@@ -37,6 +37,8 @@ Batch 11 (Tracks 16–21) adds MLA and microscaling arithmetic, forced-token blo
 **Batch 17 (Tracks 50–55) — Real-QFN recalibrated bit-exact attention** adds six modules of 28 public theorems each (`168` theorems total), calibrated directly against [qfn_empirical_activation_profile.json](../data/qfn_empirical_activation_profile.json) and the shipped `llaminar@fc25a11b3` MI50 QSA baseline (`42.59 ms` TP4 / `70.31 ms` TP1 @64K). Qualify per-pool `Q8 × K8` exact indexer screening, sub-byte/closed-loop delta cascades, active-row-compacted prefill KV union, tiled cross-query ambiguity coalescing, and real-QFN main-KV compression against the live `scorePoolsTiled32` + `FA2Sparse1Row` baseline. [Batch 17 implementation wave](#batch-17--tracks-5055-implementation-wave)
 
 **Batch 18 (Tracks 56–57) — Live-probe recalibration for cross-row ambiguity & `V`-mean centering** adds two modules of 28 public theorems each (`56` theorems total) plus the `schema_version = 1.1.0` live `StageDumper` probes in [`scripts/extract_qfn_activation_profile.py`](../scripts/extract_qfn_activation_profile.py). Qualify sub-tile vs sparse-compacted FP32 refinement against live cross-row ambiguity masks (`u = |⋃ Ambig_r| / I`) and qualify per-owner static vs causal block-64 `V`-mean centering (`FP16 K + centered INT8 V` = `776 B/tok/owner`) against shipped `FA2Sparse1Row`. [Batch 18 implementation wave](#batch-18--tracks-5657-implementation-wave)
+
+**Batch 19 (Tracks 58–61) — Dual-GPU silicon-calibrated long-context QSA & GDN wave** adds four modules of 28 public theorems each (`112` theorems total) plus `schema_version = 1.2.0` live `StageDumper` probes (`dynamic_refine_and_head_exit_16k` & optional `gdn_decay_and_head_spectrum`) in [`scripts/extract_qfn_activation_profile.py`](../scripts/extract_qfn_activation_profile.py), directly targeting the post-PR #3 (`lib_3628f0719.so`, `8 MiB` MI50 L2 / `16 KiB` L1D, `6 MiB` RTX 3090 L2 / `128 KiB` L1D) open bottlenecks in long-context QSA (`fp32_refine`, `131K–262K` L2 capacity cliffs, passive L2 scheduling, opt-in hybrid KV) and GDN (deferred-commit MTP prefix-WY, shared-`K` dual-`V` fusion, `192/180` wave-tail scheduling, multi-layer `slc` L2 bypass, and decay-conditioned hybrid state precision). [Batch 19 implementation wave](#batch-19--tracks-5861-implementation-wave)
 
 ### Operator contract
 
@@ -681,6 +683,42 @@ Run `value_mean_centering_16k` on disjoint real prompts (`A → B` and `B → A`
 |---|---|
 | Cross-row ambiguity schedules | Verify `5,184` interval/rank CDF envelopes, the proxy half-width counterexample (`w = 2h`), and all `6,144` seeded `Q8 × K8` enclosures (`70 → 54` union loads, `1,161 → 716` active evaluations under joint-16 intersection); require all seven schedules (`b ∈ {1..32}` + sparse) to emit identical native top-`K` IDs. |
 | `V`-mean centering & shift obstructions | Verify held-out bias-variance (`E(a) = E(m) + ‖m - a‖₂²`), anti-aligned prompt degradation (`+3‖m‖₂²`), `0%` `S_V`/`D_V` shift invariance, zero-mean `H_64 INT4` `4.05818` witness, and both binary32 cancellation witnesses (`6.103515625e-05` vs `0`; `1` vs `1 - 2⁻²⁴`). On live GPU captures, require positive held-out energy reduction per owner and full certified-$\varepsilon$ model gate pass before shipping. |
+
+## Batch 19 / Tracks 58–61 implementation wave
+
+Directly addresses the remaining dual-GPU bottlenecks after PR #3 (`llaminar@3628f0719`, `8 MiB` MI50 L2 / `16 KiB` L1D, `6 MiB` RTX 3090 L2 / `128 KiB` L1D), using four stdlib Python verification suites and the `schema_version = 1.2.0` extractor [`scripts/extract_qfn_activation_profile.py`](../scripts/extract_qfn_activation_profile.py). [Track 58 report](qfn_indexer_dynamic_refine_and_l2_cache.md) · [Track 59 report](qfn_long_context_l2_scheduling_and_aq8.md) · [Track 60 report](qfn_gdn_deferred_wy_and_wavetail.md) · [Track 61 report](qfn_gdn_l2_bypass_and_state_precision.md) · [Qualification thresholds](#ship-hold-or-reject)
+
+```sh
+python3 qfn_indexer_dynamic_refine_experiments.py
+python3 qfn_long_context_l2_aq8_experiments.py
+python3 qfn_gdn_deferred_wy_wavetail_experiments.py
+python3 qfn_gdn_l2_bypass_state_precision_experiments.py
+```
+
+### Track 58 — Dynamic-cutoff priority refinement, zero-byte residual tightening & `L1D + L2` indexer striping
+
+Attack MI50's `55–63%` `fp32_refine` pass (`§7.9`) while keeping strict `0` differing bits: store outward-rounded exact `‖e_k‖₂` inside the existing `136 B` record (`~√3 = 1.733×` RMS tightening over the box diagonal at `0 B` extra), refine ambiguous buckets in descending `hi_p` order with live `dyn_tL` suffix stop and zero-divergence 16-lane DPP 4-head early exit (`21.7–25.1%` fewer native head dots in the calibrated 16K replay), enforce the `B_q · d · 4 ≤ L1D_cap` residency gate (`§7.3`), and switch to joint `Q8 + FP32` L2-pinned key striping (`6` stripes @ `8 MiB` MI50 / `7` @ `6 MiB` RTX 3090) above `131K–262K` when `pooled_keys` spills L2. [Dynamic refine & L2 proofs](../MLResearch/QFNIndexerDynamicRefineAndL2Cache.lean)
+
+### Track 59 — Passive L2-locality CTA scheduling, half-cacheline/channel laws & L2-amplified opt-in hybrid KV
+
+Preserve strict `0` diff bits (`memcmp == 0`) on default FP16 `FA2Sparse1Row` by scheduling contiguous query windows per request (`88.07%` L2 hits vs `54.6%` under 4-request interleaving at `0` extra FLOPs/barriers), maintaining full-64B coalesced loads (`33⅓%` traffic cut matching `a6f2c9750`'s `33.1%`) and coprime channel swizzles (`gcd(c, N_ch) = 1`, certifying `c = 7`). Reserve opt-in `AQ8` (`524 B` K+V → `16,008` MI50 / `12,006` 3090 L2 tokens) and split `RoPE-64 FP16 + NoPE-192 INT8` (`592 B`, zero rotary error) strictly for `131K–262K` or batched multi-request L2-cliff regimes gated on PyTorch/HF KLD. [L2 scheduling & hybrid KV proofs](../MLResearch/QFNLongContextL2SchedulingAndAQ8.lean)
+
+### Track 60 — Deferred-commit MTP prefix-WY, shared-`K` dual-`V` GDN fusion & wave-tail-free prefill scheduling
+
+Eliminate `GDNRestore` rollback copies on partial MTP acceptance (`a < M`) by keeping `S_0` read-only during verification and logging `(W, U)` (`64×` smaller than snapshots) before a single commit (`0 B` restore vs `144 MiB` eager on the 32-head profile, scaling to `216 MiB` on QFN's 48-head `108 MiB` state; use serial `a`-step replay on `S_0` when strict `0-ULP` parity overrides the `1-ULP` WY reassociation witness). Fuse `Q/K` Gram panels across shared-`K` value heads (`2×` on 2:1 / `3×` on QFN's `H_v=48, H_k=16` while keeping per-value-head `(λ, β)` inverses distinct and half-width `V` tiles within MI50 `64` VGPRs), and split `Prefill_GDN C2` `192/180` tiles (`53.33%` wave efficiency → `1.5 / 1⅓ / 1.25` tile times via `k = 2, 3, 4` splitting + Graham dynamic queue). [Deferred-WY & wave-tail proofs](../MLResearch/GDNDeferredWYAndWaveTailScheduling.lean)
+
+### Track 61 — Multi-layer `slc` L2 streaming-bypass theory & decay-conditioned hybrid GDN state precision
+
+Gate `slc` / `ld.global.cs` weight loads on full multi-layer `4×MI50` / `2×RTX 3090` traces rather than cold-flushed single-kernel microbenchmarks (formalizing both the `3×` E2E amplification in `§7.9` and the `0.00 µs` warm-L2 / `r ≥ 8` weight-reuse reversal in `§7.11`). Before attempting hybrid `FP32`/`FP16`/`Q8` GDN state compression (`1/(1 - λ_h)` amplification reaches `1,000×` at `λ = 0.999` and `10,000×` at `0.9999`, with FP16/BF16 stagnation to `0`), capture live per-head real-QFN `λ_h` spectra via `gdn_decay_and_head_spectrum` in `v1.2.0` `extract_qfn_activation_profile.py`. [L2 bypass & GDN state precision proofs](../MLResearch/GDNMultiLayerL2BypassAndStatePrecision.lean)
+
+### Pinned parity matrix for Batch 19 dual-GPU long-context QSA & GDN wave
+
+| Required case | Fixture and pass condition |
+|---|---|
+| Dynamic refine & L2 striping (Track 58) | Verify `21.7–25.1%` head-dot reduction across calibrated `L3/L23/L43` 16K replays with `0` differing score words or pool IDs, `1.733×` box-to-residual RMS ratio, equal-`hi`/tight-head `0`-skip obstructions, and exact joint `Q8 + FP32` stripe merge parity through `1,048,576` tokens (`6` stripes @ `8 MiB`, `7` @ `6 MiB`). |
+| Passive L2 scheduling & opt-in hybrid KV (Track 59) | Verify `88.07%` contiguous vs `54.6%` 4-request interleaved L2 hits with `0` diff bits, `33⅓%` half-line overfetch cut, `gcd(c, 16) = gcd(c, 32) = 1` channel uniformity, exact `16,008 / 12,006` L2 token capacities at `524 B`, and zero rotary drift on split `RoPE-64 FP16 + NoPE-192 INT8` (`max logit err 0.029–0.045`). |
+| Deferred-commit GDN WY & wave-tail (Track 60) | Verify exact real/FP64 (`≤ 1.67×10⁻¹⁶`) prefix-WY equivalence across `M ∈ {4, 8, 16}` and all `a = 0..M`, explicit `1 ULP` binary32 witness (`0x3f100002` vs `0x3f100001`), `0.75` mismatched-gate inverse counterexample, and `192/180` (`53.33%`) wave-tail cliff cut to `1.5 / 1⅓ / 1.25` tile times + sharp Graham bound. |
+| Multi-layer `slc` bypass & GDN state precision (Track 61) | Verify 48-layer LRU `3×` cold-vs-live amplification (`5.875` vs `17.625 MiB`), MI50 8-pass break-even / 16-pass `+408 MiB` reversal, `1/(1 - λ)` sharp envelopes (`1,000×` / `10,000×`), `327.292` vs `512` continuous bit allocation, all-slow `0/32` obstruction, and FP16/BF16 `0` vs `501δ` FP32 vs `1,000δ` exact stagnation witness. |
 
 ## Accuracy and bit-parity matrix
 
