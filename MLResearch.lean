@@ -193,3 +193,11 @@ import MLResearch.QFNStartupLayer0CollapseAndVocabCache
 import MLResearch.QFNDecodeSeededSinglePassIndexer
 import MLResearch.QFNDecodePoolShardedTPIndexer
 import MLResearch.QFNDecodeZeroQueryErrorIndexer
+
+-- Strict 0-ULP decode MTP draft-loop, verifier LMHead & PeerPush overlap wave (Tracks 77–79, grounded in qfn_live_numerical_profile_q4kxl.json & Audit §7–§8):
+-- 0-ULP-target MTP draft-loop diet (LMHead shortlist/compression, blk.48 quant & top-k' pruning, suffix-automaton hybrid drafting);
+-- draft-incumbent-seeded & accept-prefix early-stop 0-ULP verifier LMHead screening (MTP f7/f15 extension of Track 70);
+-- batched-width 0-ULP draft trees, exact Dinkelbach/Bellman optimal draft stopping (dyn15) & 2-stripe output-channel PeerPush overlap
+import MLResearch.QFNZeroULPMTPDraftDietAndSuffix
+import MLResearch.QFNZeroULPVerifierLMHeadEarlyStop
+import MLResearch.QFNZeroULPBatchTreeBellmanAndStripeOverlap
