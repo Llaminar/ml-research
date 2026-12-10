@@ -185,3 +185,11 @@ import MLResearch.QFNStartupLMHeadCertifiedShadowScreen
 import MLResearch.QFNStartupGainFoldAndMonomialPrecond
 import MLResearch.QFNStartupGDNLayoutAndRouterSeeding
 import MLResearch.QFNStartupLayer0CollapseAndVocabCache
+
+-- Strict 0-ULP decode QSA indexer wave (Tracks 74–76, grounded in qfn_empirical_activation_profile.json & Audit §7–§8):
+-- step-(n-1) threshold-seeded single-pass streaming decode indexer (prev_top1024, M=1/8/16 & fail-closed overflow);
+-- pool-sharded TP4/TP2 distributed 0-ULP decode indexer (strided p % P == r, 8 MiB L2 extension to 986,880 tok & PeerPush crossovers);
+-- zero-query-error (FP32 / 2-slice Q8) + joint 16-subset ReLU decode screening (0 B extra key storage) & formal K6 refutation
+import MLResearch.QFNDecodeSeededSinglePassIndexer
+import MLResearch.QFNDecodePoolShardedTPIndexer
+import MLResearch.QFNDecodeZeroQueryErrorIndexer
