@@ -201,3 +201,13 @@ import MLResearch.QFNDecodeZeroQueryErrorIndexer
 import MLResearch.QFNZeroULPMTPDraftDietAndSuffix
 import MLResearch.QFNZeroULPVerifierLMHeadEarlyStop
 import MLResearch.QFNZeroULPBatchTreeBellmanAndStripeOverlap
+
+-- Strict 0-ULP decode frontier wave anchored in qfn-megakernels@64d4245054 & 2025-2026 literature (Tracks 80–83):
+-- epilogue/prologue fused PeerPush across 96 TP boundaries & 1-sync optimistic LMHead shadow (FlashDMoE / FLUX / TileLink / Comet);
+-- SSD/Saguaro async multi-outcome drafting, PP zero-bubble speculation (SPD / PipeSpec), EVICT MoE truncation & free bucket-slack trees (Token Recycling / SuffixDecoding);
+-- TieredOverlay cross-layer speculative expert prefetching vs Fiddler activation shipping & PCIe contention guard (ProMoE / Fiddler / DuoServe-MoE / MoE-SpeQ);
+-- hardware-aware lossless weight entropy decoding (ZipServ TCA-TBE / DFloat11 / high-crest Q8_0 bit-plane) & sm_86 vs gfx906 ALU-hiding rooflines
+import MLResearch.QFNZeroULPFusedPeerPushAndSingleSyncShadow
+import MLResearch.QFNZeroULPAsyncSSDPipeAndEVICT
+import MLResearch.QFNZeroULPTieredOverlayPrefetchVsFiddler
+import MLResearch.QFNZeroULPLosslessEntropyWeightDecode
