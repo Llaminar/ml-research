@@ -241,3 +241,13 @@ import MLResearch.GQAPlacedTensorsAndSharedLabels
 import MLResearch.GQARobustATGCuts
 import MLResearch.GQARemoteKVJacobianAndCommunication
 import MLResearch.GQATreePlacementAndNativeReplay
+
+-- TieredOverlay & whole ApportionedExperts optimization wave anchored in qfn-megakernels@ff587b6073 (2xCUDA/2xCPU, 2xCUDA/4xROCm, 2xROCm/2xCPU; Tracks 96–99):
+-- two-regime concave unique-expert weight-load + per-row cost vs linear scoreTransaction anti-optimization inversions, O(1)-delta swap updates & shared DDR/host-staging floors;
+-- heterogeneous tier makespan equilibrium (2xCUDA/4xROCm hot demotion), supermodular tied-straggler deadlock fix (bottleneck-cover cohorts & Phi_2 escape), cycle-wave packing & Pareto-phase blocking;
+-- co-routing marginal-histogram blindness (2x/4x barrier gap), exact second-moment anti-clustering vs ATG hypergraph clustering phase duality & 3-way cycle escape beyond bestDynamicOwnershipSwap;
+-- switch-locality P2P clique partitioning (2x2 local vs 1x4 split), analytical P0b/P2b row crossover, shared-cut LLEP critical-path tightening & 2-hit residency admission under async overlap
+import MLResearch.OverlayTwoRegimeConcaveCostAndContention
+import MLResearch.OverlayMakespanEquilibriumAndMultiStragglerCycles
+import MLResearch.OverlayCoRoutingPhaseDualityAndBarrier
+import MLResearch.OverlaySwitchAwareP2PCliqueAndLLEPCuts
