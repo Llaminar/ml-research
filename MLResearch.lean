@@ -251,3 +251,13 @@ import MLResearch.OverlayTwoRegimeConcaveCostAndContention
 import MLResearch.OverlayMakespanEquilibriumAndMultiStragglerCycles
 import MLResearch.OverlayCoRoutingPhaseDualityAndBarrier
 import MLResearch.OverlaySwitchAwareP2PCliqueAndLLEPCuts
+
+-- Inference-time dynamic rebalancer optimal pricing, EMA/CUSUM regime-shift tracking, competitive online stopping & exact 48L x S=16 wave scheduling (qfn-megakernels@ff587b6073; Tracks 100–103):
+-- async wall-time net value with realization lag (fixing legacy T_c + I_c false-rejection & false-admission bugs), Smith's WSPT (g/T) exchange optimality on maintenance lanes & overlapped measurement non-additivity;
+-- exact smoothCount immortal-ghost (1, 2) & blind-spot (0->1->0) bug proofs, Q16 floor EMA exactness (<= 3/65536 error, zero ghosts/blind spots, 7x variance drop) & CUSUM/Page-Hinkley domain-shift reset;
+-- optimal online Ski-Rental (exact 2-competitive deterministic, e/(e-1) randomized), exact 2-state signed-credit WFA (3-competitive with automatic 2C anti-oscillation hysteresis vs 4x reset-to-zero), Bellman geometric stopping & one-sided Cantelli LCB;
+-- exact 48L x S=16 multi-choice knapsack wave DP (beating raw-benefit greedy, per-layer caps & tied-straggler myopic greedy), concave greedy equivalence, Everett's Lagrangian dual-budget theorem & p99 interference protection
+import MLResearch.RebalancerAsyncWallTimePricingAndLag
+import MLResearch.RebalancerFixedPointEMAAndRegimeShift
+import MLResearch.RebalancerOnlineSkiRentalAndBellmanStopping
+import MLResearch.RebalancerMultiLayerKnapsackWaveScheduler
