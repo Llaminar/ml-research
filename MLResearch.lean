@@ -231,3 +231,13 @@ import MLResearch.PlannerP2PAccessAndSwitchRouting
 import MLResearch.QFNDecayPotentialChunkWYTileSkip
 import MLResearch.QFNModuloSparseQuotientINT4GEMV
 import MLResearch.QFNBijectiveLiftingRoPEQuantKV
+
+-- Arithmetic Tensor Geometry (ATG) reformulation of GQA, exact complexity lower bounds, remote-KV Jacobian optimality & multicast tree placement (Tracks 92–95):
+-- placed 4-cycle linear GQA tensor, exact CP/border rank GMNd_kd_v, polynomial feature lift, retrieval diagonals & arbitrary-k-party separation U_{k,d};
+-- sharp §8 ATG Frobenius-robust cuts (Delta*log2(1/(1-eps^2))), Eckart-Young cut rank, numerical retrieval approximate-rank barrier, QFN Hamming-64 witness & Appendix B softmax counterexample;
+-- exact softmax K/V Jacobians, anchor-centered full remote-KV rank n(a+c), smooth interactive protocol optimality for full/causal CP prefill, pass-Q decode contrast & local-inverse finite-grid ATG lift;
+-- submodular/posimodular laminar tree-cut theorem for simultaneously edge-optimal sparse-GQA multicast placement, 0-ULP native row replay & QFN 6-pool / 97-vs-512 witness
+import MLResearch.GQAPlacedTensorsAndSharedLabels
+import MLResearch.GQARobustATGCuts
+import MLResearch.GQARemoteKVJacobianAndCommunication
+import MLResearch.GQATreePlacementAndNativeReplay
