@@ -261,3 +261,13 @@ import MLResearch.RebalancerAsyncWallTimePricingAndLag
 import MLResearch.RebalancerFixedPointEMAAndRegimeShift
 import MLResearch.RebalancerOnlineSkiRentalAndBellmanStopping
 import MLResearch.RebalancerMultiLayerKnapsackWaveScheduler
+
+-- Dynamic MTP optimal regime, offline trainer diagnosis & per-hop confidence stopping (qfn-megakernels@ff587b6073; Tracks 104–107):
+-- 1D scalar-acceptance trainer non-identifiability & positive regret floor, ROCm survival-selector zero-upward-support & downward tie-break ratchet, depth-8 strict domination, confirmation tax & non-i.i.d. Markov frontier coupling;
+-- 16-bin prefix histogram exactness (32 bytes, 0 ambiguity for k <= d), multi-depth Kaplan-Meier NPMLE, pooled-vs-tail Beta correction, IFR extrapolation, one-sided feedback-graph bandit & cost-error stability;
+-- intra-transaction per-hop draft-confidence Bellman-Dinkelbach DP collapsing to 15 scalar thresholds (S_d > tau_d(lambda)), cliff lookahead amortization, strict Jensen dominance over best fixed depth, phrase phase self-synchronization & miscalibration telescoping bounds;
+-- factorized offline calibration regime: 5-point D-optimal hardware cost ledger, token-level Brier/PAV isotonic calibration (O(B/(NM)) vs O(1/N)), minimax-regret startup vs geomean & unified 6-policy replay
+import MLResearch.MTPTrainerNonIdentifiabilityAndRatchet
+import MLResearch.MTPKaplanMeierAndFeedbackGraphBandit
+import MLResearch.MTPPerHopConfidenceOptimalStopping
+import MLResearch.MTPOptimalTrainingAndCalibrationRegime
