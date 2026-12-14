@@ -271,3 +271,13 @@ import MLResearch.MTPTrainerNonIdentifiabilityAndRatchet
 import MLResearch.MTPKaplanMeierAndFeedbackGraphBandit
 import MLResearch.MTPPerHopConfidenceOptimalStopping
 import MLResearch.MTPOptimalTrainingAndCalibrationRegime
+
+-- Arithmetic Tensor Geometry (ATG) native architecture & training co-design (Chord v2; Tracks 108–111):
+-- discrete & unconditional Frobenius-robust recall cut separation, finite-field causal graph codes, zero-oracle last[x_t]->r+1 injectivity/vocabulary telescope bounds & key-blind Bayes ceilings (163/256, 9/256);
+-- coupled additive reversible shear exact inversion & det=1 volume preservation, 1/L vs 1/sqrt(L) conditioning separation, componentwise & segment-anchor inversion envelopes, dynamic scan/gather/Schur bounds, replay VJP error recursion & literal §8 basis-probe cosine deficit;
+-- 2-stage Monarch factorization on Fin a x Fin b, full-rank strictly-positive witness vs vanishing 2x2 slice minor obstruction, LegOpt damped PSD variational optimality/contraction/weight-norm bounds, exact triangular Cholesky op-counts & inexact quadratic/PL/AdamW convergence laws;
+-- depth-fold staircase & Blelloch dyadic span induction, exact 4-schedule natural-number ledgers, asymptotic exponent dichotomy theorem (including exact condition vs Flash+Checkpointed Dense) & machine-checked production milestone witnesses
+import MLResearch.ATGRecallCutSeparation
+import MLResearch.ATGReversibleShearStability
+import MLResearch.ATGMonarchWidthAndLegMetric
+import MLResearch.ATGJointSpacetimeScaling
