@@ -281,3 +281,6 @@ import MLResearch.ATGRecallCutSeparation
 import MLResearch.ATGReversibleShearStability
 import MLResearch.ATGMonarchWidthAndLegMetric
 import MLResearch.ATGJointSpacetimeScaling
+
+-- Batch 33, Track 112. Continuous-batched dynamic MTP depth selection.
+import MLResearch.MTPContinuousBatchingOptimality
