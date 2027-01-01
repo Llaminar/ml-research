@@ -284,3 +284,6 @@ import MLResearch.ATGJointSpacetimeScaling
 
 -- Batch 33, Track 112. Continuous-batched dynamic MTP depth selection.
 import MLResearch.MTPContinuousBatchingOptimality
+
+-- Batch 34, Track 113. Noncausal DSpark block drafting and depth-dependent pricing.
+import MLResearch.DSparkSingleKernelOptimality
